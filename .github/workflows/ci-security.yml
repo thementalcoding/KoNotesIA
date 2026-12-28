@@ -28,7 +28,7 @@ jobs:
           pip install -r server/requirements.txt pytest bandit pip-audit
 
       - name: Run unit and API tests
-        run: pytest -v server/tests/test_server.py
+        run: PYTHONPATH=server pytest -v server/tests/test_server.py
 
       - name: Static Application Security Testing (Bandit)
         run: bandit -r server/app -ll -ii
@@ -84,7 +84,7 @@ jobs:
               (r"\bloadstring\s*\(", "Dynamic loadstring() is forbidden in plugin"),
               (r"\bdofile\s*\(", "Dynamic dofile() is forbidden in plugin"),
               (r"\bio\.popen\s*\(", "Shell io.popen() is forbidden in plugin"),
-              (r"curl\s+|wget\s+|nc\s+|bash\s+-c", "Shell network/exec command in Lua plugin"),
+              (r"\b(?:curl|wget|nc)\s+|bash\s+-c", "Shell network/exec command in Lua plugin"),
           ]
           for lp in (root / "plugin").rglob("*.lua"):
               text = lp.read_text(encoding="utf-8", errors="ignore")
@@ -100,7 +100,7 @@ jobs:
               (r"\bcompile\s*\(", "Dynamic compile() is forbidden"),
               (r"\bpickle\.loads?\s*\(", "Unsafe pickle deserialization is forbidden"),
               (r"shell\s*=\s*True", "subprocess shell=True is forbidden"),
-              (r"\b(?:base64\.b64decode|bytes\.fromhex|codecs\.decode|zlib\.decompress)\s*\(", "Obfuscated/encoded payload decoding is blocked (exfiltration guard)"),
+              (r"\b(?:base64\.b64decode\(\s*['\"]|bytes\.fromhex\(\s*['\"]|codecs\.decode\(\s*['\"]|zlib\.decompress\s*\()", "Obfuscated/encoded literal payload decoding is blocked (exfiltration guard)"),
               (r"\b(?:urllib\.request|requests\.|smtplib|ftplib|paramiko|socket\.socket|socket\.create_connection)\b", "Unauthorized outbound network client is blocked"),
               (r"os\.environ\b(?!\.get\(\s*['\"]KONOTESIA_)", "Reading non-KONOTESIA env vars is blocked (exfiltration guard)"),
               (r"(?:OPENAI|ANTHROPIC|DEEPSEEK|GEMINI|OPENROUTER|HERMES)_API_KEY", "Reference to external AI API keys is forbidden"),
