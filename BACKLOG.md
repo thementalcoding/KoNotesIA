@@ -4,12 +4,12 @@ Resumen de funcionalidades completadas y próximos pasos para continuar el desar
 
 ---
 
-## Completado (v0.1 – v0.2.7)
+## Completado (v0.0.1 — Primera Release Pública)
 
-### Plugin de KOReader (`plugin/konotesia.koplugin/` — v0.2.7)
-- [x] Estructura compatible con KOReader (`_meta.lua`, `client.lua`, `main.lua`, validado con LuaJIT) con indicador visible de versión en el menú (**`KoNotesIA (v0.2.7)`** y **`Plugin version: v0.2.7`**).
-- [x] **Actualización OTA directa desde GitHub Releases (v0.2.7)**: `Check for plugin update (Wi‑Fi)` consulta primero las releases públicas de `thementalcoding/KoNotesIA` en GitHub (con redirección HTTPS, validación CRC-32 + `unzip -t`, conservando `.env`, y respaldo automático al servidor local si GitHub no responde). Workflow automático `.github/workflows/release-plugin.yml` que empaqueta `konotesia.koplugin.zip` en cada tag `v*.*.*`.
-- [x] **Sincronización instantánea del libro abierto + contador limpio (v0.2.5 – v0.2.6)**: al sincronizar subrayados (manual o remotamente), vuelca primero el libro abierto en memoria (`doc_settings:flush()`) para subir subrayados recién hechos sin cerrar el libro, usa notificación no bloqueante en modo remoto y separa el contador `synced` del de `moved` (evita avisos falsos de «moved 1» y re-escaneos innecesarios del catálogo).
+### Plugin de KOReader (`plugin/konotesia.koplugin/` — v0.0.1)
+- [x] Estructura compatible con KOReader (`_meta.lua`, `client.lua`, `main.lua`, validado con LuaJIT) con indicador visible de versión en el menú (**`KoNotesIA (v0.0.1)`** y **`Plugin version: v0.0.1`**).
+- [x] **Actualización OTA directa desde GitHub Releases**: `Check for plugin update (Wi‑Fi)` consulta primero las releases públicas de `thementalcoding/KoNotesIA` en GitHub (con redirección HTTPS, validación CRC-32 + `unzip -t`, conservando `.env`, y respaldo automático al servidor local si GitHub no responde). Workflow automático `.github/workflows/release-plugin.yml` que empaqueta `konotesia.koplugin.zip` en cada tag `v*.*.*`.
+- [x] **Sincronización instantánea del libro abierto + contador limpio**: al sincronizar subrayados (manual o remotamente), vuelca primero el libro abierto en memoria (`doc_settings:flush()`) para subir subrayados recién hechos sin cerrar el libro, usa notificación no bloqueante en modo remoto y separa el contador `synced` del de `moved` (evita avisos falsos de «moved 1» y re-escaneos innecesarios del catálogo).
 - [x] **Menú flotante interactivo de confirmación de borrado en el Kindle (v0.2.4)**: cuando Hermes solicita borrar uno o varios libros (verificando antes que existen en Calibre y conservando intactos los subrayados), el Kindle muestra un menú flotante con casillas `[✓]` / `[ ]` donde puedes desmarcar los que prefieras conservar y confirmar solo los seleccionados (o cancelar todos).
 - [x] **Sincronización remota disparada por IA (v0.2.3)**: cuando Hermes llama a `trigger_device_sync(action="catalog"|"highlights"|"all")` en modo saliente, el servidor encola la acción (`sync_catalog`, `sync_highlights`, `sync_all`) y el Kindle la ejecuta automáticamente en ≤5 s sin intervención manual.
 - [x] **Reporte de errores al servidor y motivo en pantalla (v0.2.2)**: cuando falla una descarga, movimiento o borrado en el Kindle, muestra el motivo concreto en pantalla y lo envía a `POST /api/v1/errors` para consultarlo en el Dashboard (con auto-refresco inteligente que evita `401` si no se introdujo token).
@@ -45,25 +45,27 @@ Resumen de funcionalidades completadas y próximos pasos para continuar el desar
 - [x] Pestaña **Kindle & Cola** con estado del dispositivo, cola pendiente, bloque **Carpetas en el Kindle** (eliminación de carpetas vacías o aviso + confirmación si contienen archivos) y catálogo paginado con borrado seguro.
 - [x] Pestaña **Subrayados** con libros en acordeón desplegable para leer citas en el sitio y buscador global.
 - [x] Pestaña **MCP & OPDS** con telemetría de clientes IA conectados y bloques de configuración listos para copiar.
-- [x] Pestaña **Errores / Logs** con contador en vivo, origen (`server` / `kindle-api` / `kindle-plugin`), código HTTP, detalle completo, auto-refresco cada 6 s y botón de limpieza (v0.2.2).
+- [x] Pestaña **Errores / Logs** con contador en vivo, origen (`server` / `kindle-api` / `kindle-plugin`), código HTTP, detalle completo, auto-refresco cada 6 s y botón de limpieza.
+- [x] **Comprobador de actualizaciones de GitHub en la cabecera** (`GET /api/v1/updates/check`, caché 5 min): avisa en el Dashboard cuando se publica una nueva release en GitHub.
 
-### Integración IA (MCP) y Repositorio Público
+### Integración IA (MCP), Seguridad CI y Repositorio Público
 - [x] Servidor **MCP** (`mcp 2.x`, Streamable HTTP en `/mcp/` y modo `stdio`) con `21` herramientas para Kindle (`list_device_books`, `list_device_folders`, `compare_calibre_vs_device`, `queue_book_for_device`, `queue_move_book_on_device`, `queue_delete_book_from_device` con candado Calibre + menú interactivo en el Kindle, `queue_delete_empty_folder`, `trigger_device_sync`, `list_pending_transfers`, `get_device_status`, `get_server_errors`), Calibre, subrayados y Obsidian.
-- [x] Plantilla de skill ultraligera para agentes de IA (`docs/hermes-skill/SKILL.md`, v1.8.0) con confirmación obligatoria, comparación directa en 1 llamada, sincronización remota de subrayados (`action="highlights"`/`"all"`), diagnóstico por MCP sin token y sugerencia de carpeta por temática.
-- [x] Actualización OTA del plugin por Wi‑Fi (`.zip` + CRC-32 + reinicio limpio) verificada en vivo en el Kindle hasta **`v0.2.7`** (ahora directamente desde GitHub Releases con respaldo local).
-- [x] Repositorio Git inicializado (`main`), `.gitignore` completo, `README.md` público y auditoría de privacidad con 0 datos personales.
+- [x] Plantilla de skill ultraligera para agentes de IA (`docs/hermes-skill/SKILL.md`, v1.8.0) y guía completa para cualquier agente (`docs/AGENTS_SETUP.md`: Hermes, OpenClaw, Claude, Cursor).
+- [x] Documentación bilingüe (`README.md` en inglés + `README.es.md` en español), publicación en GitHub (`thementalcoding/KoNotesIA`) y primera release oficial **`v0.0.1`** verificada OTA en el Kindle.
+- [x] **Seguridad y CI en GitHub**: rama `main` protegida con `CODEOWNERS` (`@thementalcoding`), `.github/workflows/ci-security.yml` (`pytest`, Bandit SAST, `pip-audit`, LuaJIT + guardia anti-ofuscación/exfiltración, Gitleaks y Docker build), `dependabot.yml`, `PULL_REQUEST_TEMPLATE.md` y `SECURITY.md`.
 
 ---
 
-## Próximos pasos (Pendiente)
+## Próximos pasos (v0.0.2+)
 
 ### Corto plazo
 - [ ] **Acceso remoto fuera de casa con Tailscale Funnel**: activar `tailscale funnel --bg 8787` en el servidor y configurar la URL HTTPS + `KONOTESIA_API_TOKEN` en el plugin para que el Kindle sincronice solo desde cualquier Wi‑Fi externa (sin instalar Tailscale en el Kindle ni depender de compartir datos del móvil).
-- [ ] **Probar menú flotante de borrado (`v0.2.4`) con Hermes**: pedirle a Hermes borrar 2 libros respaldados en Calibre, desmarcar 1 en el menú flotante del Kindle y confirmar que solo se elimina el marcado.
+- [ ] **Probar integración MCP con OpenClaw** (actualmente validada en uso diario con Hermes) y documentar cualquier ajuste específico.
 - [ ] **Botón de subida directa en el Dashboard**: añadir selector de archivo PDF/EPUB en el Dashboard conectado a `POST /api/v1/device/upload` para enviar documentos sueltos al Kindle sin pasar por Calibre.
+- [ ] **Revisar y fusionar PRs de Dependabot** de dependencias seguras en `server/` y GitHub Actions.
 
-### Mejoras futuras (v0.3+)
+### Mejoras futuras (v0.1+)
 - [ ] **Sincronización avanzada con Obsidian Bases / Dataview**: incluir `totalPage`, `PagesRead`, `status` y modo de actualización no destructiva para no sobrescribir resúmenes personales existentes en las fichas de libros.
 - [ ] **Seguimiento de libros leídos en Calibre**: etiquetar automáticamente en Calibre (`Leído`, `Leyendo`) según el progreso reportado por KOReader y armonizar categorías con las carpetas del Kindle.
-- [ ] **Empaquetado para GitHub Releases**: script o GitHub Action que genere automáticamente el `.zip` de `konotesia.koplugin` y publique la imagen Docker en GHCR (`ghcr.io`).
-- [ ] **Tests ampliados**: añadir tests específicos para `delete-folder` (vacía vs aviso no vacía), `/api/v1/plugin/latest` + `/download` (CRC-32), `/api/v1/device/upload`, `list_device_folders`, auto-cierre de transferencias y parser de autores.
+- [ ] **Publicación automática de imagen Docker en GHCR (`ghcr.io`)** junto a cada release en GitHub.
+- [ ] **Tests ampliados**: añadir tests específicos para `delete-folder` (vacía vs aviso no vacía), `/api/v1/plugin/latest` + `/download` (CRC-32), `/api/v1/updates/check`, `/api/v1/device/upload`, `list_device_folders` y `get_device_status`/`get_server_errors`.
