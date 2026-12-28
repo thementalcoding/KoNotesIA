@@ -233,7 +233,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="KoNotesIA Server",
         description="Self-hosted KOReader highlight & catalog hub with Obsidian export, Calibre bridge, OPDS, and MCP server.",
-        version="0.2.0",
+        version="0.2.7",
         lifespan=lifespan,
     )
     app.state.storage = storage
@@ -362,7 +362,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "service": "konotesia",
-            "version": "0.2.0",
+            "version": "0.2.7",
             "auth_required": bool(cfg.api_token),
             "mcp_enabled": cfg.mcp_enabled,
             "mcp_activity": {

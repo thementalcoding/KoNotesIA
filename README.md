@@ -122,6 +122,7 @@ Most e-readers do not include a native VPN/Tailscale client. To sync from any Wi
         enabled: true
     ```
   - You can copy the lightweight skill template from `docs/hermes-skill/SKILL.md`.
+  - **Full step-by-step setup guide for AI agents (Hermes, OpenClaw, Claude, Cursor):** [docs/AGENTS_SETUP.md](docs/AGENTS_SETUP.md).
 - **stdio (local clients)**:
   ```bash
   KONOTESIA_DATA_DIR=/path/data KONOTESIA_OBSIDIAN_DIR=/path/obsidian KONOTESIA_CALIBRE_DIR=/path/calibre python -m app.mcp_server

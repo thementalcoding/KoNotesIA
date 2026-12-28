@@ -141,7 +141,7 @@
 </head>
 <body>
   <header>
-    <h1>KoNotesIA <span class="badge" id="versionBadge">v0.2.0</span></h1>
+    <h1>KoNotesIA <span class="badge" id="versionBadge">v0.2.7</span></h1>
     <div class="row">
       <span class="badge" id="kindleBadge">Kindle: esperando...</span>
       <span class="badge" id="calibreBadge">Calibre: comprobando...</span>
@@ -397,7 +397,7 @@
     async function loadAll() {
       const res = await fetch('/health');
       const h = await res.json();
-      document.getElementById('versionBadge').textContent = 'v' + (h.version || '0.2.0');
+      document.getElementById('versionBadge').textContent = 'v' + (h.version || '0.2.7');
       document.getElementById('statBooks').textContent = h.books ?? 0;
       document.getElementById('statHighlights').textContent = h.highlights ?? 0;
       document.getElementById('statDeviceBooks').textContent = h.device_books ?? 0;

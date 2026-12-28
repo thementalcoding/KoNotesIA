@@ -122,6 +122,7 @@ Los e-readers no suelen traer cliente VPN/Tailscale nativo. Para sincronizar des
         enabled: true
     ```
   - Puedes copiar la skill ligera incluida en `docs/hermes-skill/SKILL.md`.
+  - **Guía completa de instalación y configuración para agentes de IA (Hermes, OpenClaw, Claude, Cursor):** [docs/AGENTS_SETUP.md](docs/AGENTS_SETUP.md).
 - **stdio (clientes locales)**:
   ```bash
   KONOTESIA_DATA_DIR=/ruta/data KONOTESIA_OBSIDIAN_DIR=/ruta/obsidian KONOTESIA_CALIBRE_DIR=/ruta/calibre python -m app.mcp_server
