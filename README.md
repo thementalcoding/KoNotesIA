@@ -1,55 +1,60 @@
 # KoNotesIA
 
-**KoNotesIA** conecta tu e-reader con **KOReader** (Kindle, Kobo, PocketBook, Android…), tu biblioteca de **Calibre**, tu bóveda de **Obsidian** y cualquier **agente de IA por MCP** (Hermes, Claude, Cursor…) en un servidor ligero con **Docker**.
+🇬🇧 **English** | [🇪🇸 Español](README.es.md)
 
-## Funcionalidades
+**KoNotesIA** connects your **KOReader** e-reader (Kindle, Kobo, PocketBook, Android…), your **Calibre** library, your **Obsidian** vault, and any **MCP-compatible AI agent** (Hermes, Claude, Cursor…) in a lightweight self-hosted **Docker** server.
 
-### 1. Plugin de KOReader (`plugin/konotesia.koplugin` — v0.2.2)
-- Sincroniza subrayados y notas del libro actual o de todo tu historial (`Sync current book highlights`, `Sync all highlights in history`).
-- Sube el **catálogo completo de libros** de tu e-reader (`Sync device library catalog`) para que la IA y el Dashboard sepan qué libros llevas encima.
-- **Descarga automática, movimiento y borrado seguro** (`Download queued books`): descarga libros encolados desde Calibre o subida directa en la **subcarpeta exacta** que elijas, mueve libros entre carpetas conservando sus `.sdr` y tu historial, elimina carpetas vacías (con protección ante carpetas con archivos) o retira libros del dispositivo (solo desde el Dashboard) sin tocar Calibre ni perder tus subrayados, **refrescando automáticamente la pantalla de KOReader**.
-- **Modo Remoto IA con temporizador (`Remote AI mode (timer)`)**: actívalo 5, 10, 30, 60 min o 2 horas para recibir acciones al instante mediante consulta saliente (supera el firewall del Kindle y funciona también desde fuera de casa); al finalizar el tiempo, detiene el modo remoto y apaga el Wi‑Fi automáticamente para ahorrar batería.
-- **Actualización OTA del plugin por Wi‑Fi (`Check for plugin update (Wi‑Fi)`)**: comprueba nuevas versiones desde tu servidor, pide confirmación en pantalla, valida la integridad con **CRC-32**, actualiza los archivos `.lua` sin tocar `.env`, borra el `.zip` temporal y ofrece reiniciar KOReader.
-- **Configuración cómoda con `.env` o menú manual**: coloca un archivo `.env` en `konotesia.koplugin/.env` (a partir de `.env.example`) para no teclear URLs ni tokens largos en el e-reader, o edítalo desde **Herramientas → KoNotesIA**.
-- Auto-sincronización opcional al cerrar un libro.
+## Features
 
-### 2. Dashboard Web (`http://<servidor>:8787/`)
-- Indicadores de estado en vivo para **Kindle / KOReader**, **Calibre** y **clientes MCP**, con **auto-refresco cada 6 segundos**.
-- **Configuración** con rutas del equipo (host) y autodetección automática de `metadata.db`.
-- **Biblioteca Calibre y Kindle** paginada (50 libros/página) con buscador, filtro por categorías, detección automática **`✓ En Kindle`**, modal para elegir **formato (`EPUB`, `PDF`, `AZW3`…)** y **carpeta destino del Kindle**, y botón **`Quitar del Kindle`**.
-- **Kindle & Cola** con estado en vivo, cola pendiente, **gestión de carpetas del Kindle** (aviso y confirmación si una carpeta no está vacía) y catálogo paginado.
-- **Subrayados** organizados por libro con tarjetas desplegables para leer cada cita y buscador global.
-- Panel **MCP & OPDS** con clientes conectados y bloques de configuración listos para copiar.
+### 1. KOReader Plugin (`plugin/konotesia.koplugin` — v0.2.7)
+- Syncs highlights and notes from the currently open book (including unsaved in-memory highlights) or your entire reading history (`Sync current book highlights`, `Sync all highlights in history`).
+- Uploads your e-reader's **complete book catalog** (`Sync device library catalog`) so your AI assistant and Dashboard know what is on your device.
+- **Automated download, safe folder moves, and protected deletion** (`Download queued books`): downloads books queued from Calibre or direct upload into your chosen **target subfolder**, moves books between folders while preserving `.sdr` sidecars and `ReadHistory`, deletes empty folders safely, and supports interactive checkbox deletion on the e-reader (only for books backed up in Calibre, never touching Calibre or your highlights), **automatically refreshing the KOReader UI**.
+- **Remote AI Mode with timer (`Remote AI mode (timer)`)**: enable for 5, 10, 30, 60 min or 2 hours to execute AI-triggered actions within ~5 s using outbound polling (works behind the Kindle firewall and remotely over Tailscale Funnel); automatically disables Wi‑Fi when the timer expires to save battery.
+- **Direct Wi‑Fi OTA updates from GitHub Releases (`Check for plugin update (Wi‑Fi)`)**: checks `thementalcoding/KoNotesIA` GitHub Releases first (with automatic fallback to your local KoNotesIA server), verifies **CRC-32** and ZIP integrity, updates `.lua` files while preserving `.env`, deletes the temporary `.zip`, and prompts to restart KOReader.
+- **Easy `.env` or menu configuration**: place `konotesia.koplugin/.env` (from `.env.example`) to avoid typing long URLs or tokens on the e-reader, or configure manually under **Tools → KoNotesIA**.
+- Optional auto-sync when closing a book.
 
-### 3. Puente con Calibre + OPDS + Obsidian
-- Lee directamente `metadata.db` de Calibre sin instalar Calibre dentro del contenedor.
-- Modo opcional de escritura de etiquetas/categorías para que tu IA organice tu biblioteca (cerrando Calibre Desktop antes de escribir).
-- Catálogo **OPDS 1.2** nativo en `/opds` compatible con KOReader.
-- Exportación automática de subrayados en **Markdown con frontmatter YAML** para **Obsidian** y almacenamiento deduplicado en SQLite.
+### 2. Web Dashboard (`http://<server>:8787/`)
+- Live status indicators for **Kindle / KOReader**, **Calibre**, and **MCP clients**, with **6-second auto-refresh**.
+- **Settings** showing real host paths and automatic `metadata.db` detection.
+- **Calibre & Kindle Library** paginated view (50 books/page) with search, tag/category filter, **`✓ On Kindle`** detection, format selector modal (`EPUB`, `PDF`, `AZW3`…) + **target folder**, and **`Remove from Kindle`**.
+- **Kindle & Queue** tab with live device activity, pending queue, **folder management**, and paginated device catalog.
+- **Highlights** grouped by book with expandable cards and global full-text search.
+- **MCP & OPDS** panel with connected AI clients and ready-to-copy config snippets.
+- **Errors / Logs** tab with live server and Kindle plugin error reporting.
 
-### 4. Servidor MCP (`/mcp/` y `stdio`)
-Herramientas expuestas para agentes de IA:
-- **Kindle**: `list_device_books`, `list_device_folders`, `compare_calibre_vs_device`, `queue_book_for_device`, `queue_move_book_on_device`, `queue_delete_book_from_device` *(solo si el libro existe en Calibre; abre menú flotante con casillas en el Kindle para desmarcar o confirmar)*, `queue_delete_empty_folder`, `trigger_device_sync`, `list_pending_transfers`.
+### 3. Calibre Bridge + OPDS + Obsidian
+- Reads Calibre's `metadata.db` directly without installing Calibre inside Docker.
+- Optional tag-writing mode so your AI can organize library categories (close Calibre Desktop before writing).
+- Native **OPDS 1.2** catalog at `/opds` compatible with KOReader.
+- Automatic Markdown export with YAML frontmatter for **Obsidian** and deduplicated SQLite storage.
+
+### 4. MCP Server (`/mcp/` and `stdio` — 21 tools)
+Tools exposed for AI agents:
+- **Kindle**: `list_device_books`, `list_device_folders`, `compare_calibre_vs_device`, `queue_book_for_device`, `queue_move_book_on_device`, `queue_delete_book_from_device` *(Calibre-verified + interactive Kindle checkbox menu)*, `queue_delete_empty_folder`, `trigger_device_sync` (`download` | `catalog` | `highlights` | `all`), `list_pending_transfers`, `get_device_status`, `get_server_errors`.
 - **Calibre**: `calibre_status`, `calibre_list_books`, `calibre_get_book`, `calibre_list_tags`, `calibre_set_book_tags`.
-- **Subrayados y Obsidian**: `list_books`, `get_book_highlights`, `search_highlights`, `get_recent_highlights`, `export_book_markdown`.
+- **Highlights & Obsidian**: `list_books`, `get_book_highlights`, `search_highlights`, `get_recent_highlights`, `export_book_markdown`.
 
 ---
 
-## Estructura del proyecto
+## Project Structure
 
 ```text
 KoNotesIA/
-├── docker-compose.yml              # Despliegue listo con Docker
-├── .env.example                    # Plantilla de configuración (copiar a .env)
+├── .github/workflows/
+│   └── release-plugin.yml          # Auto-builds konotesia.koplugin.zip on v*.*.* tags
+├── docker-compose.yml              # Ready-to-run Docker deployment
+├── .env.example                    # Config template (copy to .env)
 ├── docs/
-│   └── hermes-skill/SKILL.md       # Skill ligera de ejemplo para agentes Hermes/MCP
+│   └── hermes-skill/SKILL.md       # Lightweight skill template for Hermes/MCP agents
 ├── plugin/
-│   └── konotesia.koplugin/         # Plugin para copiar a koreader/plugins/
+│   └── konotesia.koplugin/         # Copy into koreader/plugins/
 │       ├── _meta.lua
 │       ├── client.lua
 │       ├── main.lua
-│       └── .env.example            # Plantilla opcional para el e-reader
-└── server/                         # Servidor FastAPI + SQLite + Calibre + MCP + Dashboard
+│       └── .env.example            # Optional e-reader config template
+└── server/                         # FastAPI + SQLite + Calibre + MCP + Dashboard
     ├── Dockerfile
     ├── requirements.txt
     ├── app/
@@ -65,17 +70,17 @@ KoNotesIA/
 
 ---
 
-## 1. Levantar el servidor con Docker
+## 1. Start the Server with Docker
 
 ```bash
 cp .env.example .env
-# Edita .env con tu KONOTESIA_API_TOKEN, ruta de Obsidian y carpeta de Calibre
+# Edit .env with your KONOTESIA_API_TOKEN, Obsidian path, and Calibre directory
 docker compose up -d --build
 ```
 
-Abre el Dashboard en `http://localhost:8787/` y aplica tu `KONOTESIA_API_TOKEN` arriba a la derecha si lo configuraste.
+Open the Dashboard at `http://localhost:8787/` and enter your `KONOTESIA_API_TOKEN` in the top-right corner if configured.
 
-### Ejecutar pruebas del servidor
+### Run Server Tests
 
 ```bash
 docker run --rm -v "$(pwd)/server/tests:/app/tests:ro" konotesia-server:latest python -m pytest -v /app/tests/test_server.py
@@ -83,41 +88,41 @@ docker run --rm -v "$(pwd)/server/tests:/app/tests:ro" konotesia-server:latest p
 
 ---
 
-## 2. Instalar el plugin en KOReader
+## 2. Install the Plugin in KOReader
 
-1. Conecta tu e-reader por USB.
-2. Copia `plugin/konotesia.koplugin` dentro de `koreader/plugins/`.
-3. *(Recomendado)* Copia `plugin/konotesia.koplugin/.env.example` a `plugin/konotesia.koplugin/.env` en tu e-reader y rellena tu `KONOTESIA_SERVER_URL`, `KONOTESIA_API_TOKEN`, `KONOTESIA_DEVICE_NAME` y `KONOTESIA_BOOKS_DIR`.
-4. Expulsa el dispositivo, reinicia KOReader y abre **Herramientas (🔧) → KoNotesIA** (si tienes muchos plugins, aparece en la Página 2 del menú 🔧).
-5. Pulsa **Test server connection** y después **Sync device library catalog** y **Sync all highlights in history**.
+1. Connect your e-reader via USB (or download `konotesia.koplugin.zip` from [Releases](https://github.com/thementalcoding/KoNotesIA/releases/latest)).
+2. Copy `plugin/konotesia.koplugin` into `koreader/plugins/`.
+3. *(Recommended)* Copy `plugin/konotesia.koplugin/.env.example` to `plugin/konotesia.koplugin/.env` on your e-reader and fill in `KONOTESIA_SERVER_URL`, `KONOTESIA_API_TOKEN`, `KONOTESIA_DEVICE_NAME`, and `KONOTESIA_BOOKS_DIR`.
+4. Eject, restart KOReader, and open **Tools (🔧) → KoNotesIA**.
+5. Tap **Test server connection**, then **Sync device library catalog** and **Sync all highlights in history**.
 
 ---
 
-## 3. Acceso seguro desde fuera de casa (sin abrir puertos)
+## 3. Secure Remote Access (No Open Ports)
 
-Los e-readers no suelen traer cliente VPN/Tailscale nativo. Para sincronizar desde cualquier Wi‑Fi sin abrir puertos en tu router:
+Most e-readers do not include a native VPN/Tailscale client. To sync from any Wi‑Fi without opening router ports:
 
-- **Tailscale Funnel + API Token (recomendado)**:
+- **Tailscale Funnel + API Token (recommended)**:
   ```bash
   tailscale funnel --bg 8787
   ```
-  Usa la URL HTTPS generada (`https://<tu-equipo>.<tu-tailnet>.ts.net`) junto con un `KONOTESIA_API_TOKEN` robusto en `.env` y en el plugin de KOReader.
-- **Alternativa**: proxy inverso HTTPS (Caddy, Nginx, Cloudflare Tunnel) apuntando al puerto `8787` con `KONOTESIA_API_TOKEN` activo.
+  Use the generated HTTPS URL (`https://<your-host>.<your-tailnet>.ts.net`) together with a strong `KONOTESIA_API_TOKEN` in `.env` and in the KOReader plugin.
+- **Alternative**: HTTPS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) pointing to port `8787` with `KONOTESIA_API_TOKEN` enabled.
 
 ---
 
-## 4. Conectar tu agente de IA por MCP
+## 4. Connect Your AI Agent via MCP
 
-- **Streamable HTTP (Docker)**: `http://<tu-servidor>:8787/mcp/`
-  - Ejemplo en **Hermes Agent** (`config.yaml`):
+- **Streamable HTTP (Docker)**: `http://<your-server>:8787/mcp/`
+  - Example for **Hermes Agent** (`config.yaml`):
     ```yaml
     mcp_servers:
       konotesia:
         url: http://127.0.0.1:8787/mcp/
         enabled: true
     ```
-  - Puedes copiar la skill ligera incluida en `docs/hermes-skill/SKILL.md`.
-- **stdio (clientes locales)**:
+  - You can copy the lightweight skill template from `docs/hermes-skill/SKILL.md`.
+- **stdio (local clients)**:
   ```bash
-  KONOTESIA_DATA_DIR=/ruta/data KONOTESIA_OBSIDIAN_DIR=/ruta/obsidian KONOTESIA_CALIBRE_DIR=/ruta/calibre python -m app.mcp_server
+  KONOTESIA_DATA_DIR=/path/data KONOTESIA_OBSIDIAN_DIR=/path/obsidian KONOTESIA_CALIBRE_DIR=/path/calibre python -m app.mcp_server
   ```
