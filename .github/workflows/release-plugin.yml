@@ -1,0 +1,53 @@
+name: Release KOReader Plugin
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build deterministic plugin ZIP and checksums
+        id: pkg
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, zipfile, zlib
+
+          src = pathlib.Path("plugin/konotesia.koplugin")
+          out = pathlib.Path("konotesia.koplugin.zip")
+          files = ["_meta.lua", "client.lua", "main.lua", ".env.example"]
+
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for fname in files:
+                  fp = src / fname
+                  if fp.is_file():
+                      zf.write(fp, arcname=fname)
+
+          data = out.read_bytes()
+          crc32 = f"{zlib.crc32(data) & 0xFFFFFFFF:08x}"
+          sha256 = hashlib.sha256(data).hexdigest()
+          with open("checksums.txt", "w") as f:
+              f.write(f"CRC32: {crc32}\nSHA256: {sha256}\n")
+          print(f"Built {out} ({len(data)} bytes) CRC32={crc32} SHA256={sha256}")
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES=$(cat checksums.txt)
+          gh release create "${GITHUB_REF_NAME}" konotesia.koplugin.zip \
+            --title "KoNotesIA ${GITHUB_REF_NAME}" \
+            --notes "Actualización OTA del plugin KOReader (\`konotesia.koplugin\`).
+
+          \`\`\`
+          ${NOTES}
+          \`\`\`"

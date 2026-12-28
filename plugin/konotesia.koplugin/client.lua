@@ -24,15 +24,16 @@ local function urlEncode(str)
     end))
 end
 
-local function doRequest(method, url, token, body_table, sink_file_path)
+local function doRequest(method, url, token, body_table, sink_file_path, _redirects)
+    local redirects = _redirects or 0
     local is_https = url:match("^https://") ~= nil
     if is_https and not has_https then
         return false, "HTTPS is not available in this KOReader build"
     end
 
     local headers = {
-        ["Accept"] = sink_file_path and "*/*" or "application/json",
-        ["User-Agent"] = "KoNotesIA-KOReader/0.2.0",
+        ["Accept"] = sink_file_path and "*/*" or "application/vnd.github+json, application/json",
+        ["User-Agent"] = "KoNotesIA-KOReader/0.2.7",
     }
 
     if token and token ~= "" then
@@ -84,6 +85,25 @@ local function doRequest(method, url, token, body_table, sink_file_path)
     end
 
     local numeric_code = tonumber(code)
+    -- Follow HTTP redirects (needed for GitHub Release asset downloads)
+    if method == "GET" and redirects < 5 and (numeric_code == 301 or numeric_code == 302 or numeric_code == 303 or numeric_code == 307 or numeric_code == 308) then
+        local loc = nil
+        if type(_resp_headers) == "table" then
+            for k, v in pairs(_resp_headers) do
+                if tostring(k):lower() == "location" then
+                    loc = tostring(v)
+                    break
+                end
+            end
+        end
+        if loc and loc ~= "" then
+            if sink_file_path then
+                os.remove(sink_file_path)
+            end
+            return doRequest("GET", loc, nil, nil, sink_file_path, redirects + 1)
+        end
+    end
+
     local raw_body = sink_file_path and "" or table.concat(response_chunks)
     if not numeric_code or numeric_code < 200 or numeric_code >= 300 then
         logger.warn("KoNotesIA: HTTP error:", code, raw_body)
@@ -179,6 +199,51 @@ function Client.downloadPluginZip(server_url, token, target_path)
         return false, "Server URL is not configured"
     end
     return doRequest("GET", base .. "/api/v1/plugin/download", token, nil, target_path)
+end
+
+function Client.getLatestPluginFromGitHub(repo)
+    local clean_repo = normalizeUrl(repo)
+    if clean_repo == "" then
+        return false, "GitHub repository is not configured"
+    end
+    local api_url = "https://api.github.com/repos/" .. clean_repo .. "/releases/latest"
+    local ok, data = doRequest("GET", api_url, nil, nil)
+    if not ok or type(data) ~= "table" then
+        return false, data
+    end
+    local tag = tostring(data.tag_name or ""):gsub("^v", "")
+    if tag == "" then
+        return false, "No version tag found in latest GitHub release"
+    end
+    local download_url = nil
+    for _, asset in ipairs(data.assets or {}) do
+        local name = tostring(asset.name or ""):lower()
+        if name == "konotesia.koplugin.zip" or name:match("%.zip$") then
+            download_url = tostring(asset.browser_download_url or "")
+            if name == "konotesia.koplugin.zip" then
+                break
+            end
+        end
+    end
+    if not download_url or download_url == "" then
+        return false, "No plugin ZIP asset found in GitHub release v" .. tag
+    end
+    local body = tostring(data.body or "")
+    local crc32 = body:match("[Cc][Rr][Cc]32:%s*([0-9a-fA-F]+)") or ""
+    return true, {
+        version = tag,
+        download_url = download_url,
+        crc32 = crc32:lower(),
+        source = "github",
+        repo = clean_repo,
+    }
+end
+
+function Client.downloadUrl(url, target_path)
+    if not url or url == "" then
+        return false, "Download URL is empty"
+    end
+    return doRequest("GET", url, nil, nil, target_path)
 end
 
 function Client.reportError(server_url, token, payload)

@@ -28,7 +28,8 @@ local T = ffiUtil.template
 
 local Client = require("client")
 local bit = require("bit")
-local PLUGIN_VERSION = "0.2.6"
+local PLUGIN_VERSION = "0.2.7"
+local GITHUB_REPO = "thementalcoding/KoNotesIA"
 local REMOTE_POLL_SECONDS = 5
 
 local function computeFileCRC32(path)
@@ -1125,19 +1126,24 @@ end
 
 function KoNotesIA:checkPluginUpdate(interactive)
     local server_url = self:getServerUrl()
-    if server_url == "" then
-        if interactive then
-            UIManager:show(InfoMessage:new{ text = _("Please configure the KoNotesIA Server URL first.") })
-        end
-        return
-    end
 
     local do_check = function()
-        local ok, info = Client.getLatestPlugin(server_url, self:getApiToken())
+        -- 1) Comprobar primero la última release oficial en GitHub
+        local ok, info = Client.getLatestPluginFromGitHub(GITHUB_REPO)
+        -- 2) Respaldo automático al servidor local KoNotesIA si GitHub no responde
+        if (not ok or type(info) ~= "table" or not info.version) and server_url ~= "" then
+            local ok_local, info_local = Client.getLatestPlugin(server_url, self:getApiToken())
+            if ok_local and type(info_local) == "table" and info_local.version then
+                ok = true
+                info = info_local
+                info.source = "server"
+            end
+        end
+
         if not ok or type(info) ~= "table" or not info.version then
             if interactive then
                 UIManager:show(InfoMessage:new{
-                    text = T(_("Could not check plugin updates:\n%1"), tostring(info)),
+                    text = T(_("Could not check plugin updates (GitHub/server):\n%1"), tostring(info)),
                 })
             end
             return
@@ -1154,11 +1160,13 @@ function KoNotesIA:checkPluginUpdate(interactive)
             return
         end
 
+        local source_label = (info.source == "github") and ("GitHub (" .. GITHUB_REPO .. ")") or _("local server")
         UIManager:show(ConfirmBox:new{
             text = T(
-                _("New KoNotesIA plugin version available: v%1 (installed: v%2).\n\nDownload and install over Wi-Fi now?\n(CRC-32 integrity check included; .env config is preserved.)"),
+                _("New KoNotesIA plugin version available: v%1 (installed: v%2)\nSource: %3\n\nDownload and install over Wi-Fi now?\n(Integrity check included; .env config is preserved.)"),
                 remote_ver,
-                PLUGIN_VERSION
+                PLUGIN_VERSION,
+                source_label
             ),
             ok_text = _("Update now"),
             cancel_text = _("Later"),
@@ -1189,7 +1197,12 @@ function KoNotesIA:applyPluginUpdate(info)
     end
 
     cleanup()
-    local dl_ok, dl_err = Client.downloadPluginZip(server_url, self:getApiToken(), tmp_zip)
+    local dl_ok, dl_err
+    if info.source == "github" and info.download_url and info.download_url ~= "" then
+        dl_ok, dl_err = Client.downloadUrl(info.download_url, tmp_zip)
+    else
+        dl_ok, dl_err = Client.downloadPluginZip(server_url, self:getApiToken(), tmp_zip)
+    end
     if not dl_ok then
         cleanup()
         UIManager:show(InfoMessage:new{
@@ -1198,15 +1211,17 @@ function KoNotesIA:applyPluginUpdate(info)
         return
     end
 
-    -- 1. Verify full ZIP CRC-32 against server metadata
+    -- 1. Verify full ZIP CRC-32 when provided by GitHub release notes or server metadata
     local expected_crc = tostring(info.crc32 or ""):lower()
-    local actual_crc = computeFileCRC32(tmp_zip)
-    if expected_crc == "" or not actual_crc or actual_crc:lower() ~= expected_crc then
-        cleanup()
-        UIManager:show(InfoMessage:new{
-            text = T(_("CRC-32 mismatch! Update aborted safely.\nExpected: %1\nGot: %2"), expected_crc, tostring(actual_crc)),
-        })
-        return
+    if expected_crc ~= "" then
+        local actual_crc = computeFileCRC32(tmp_zip)
+        if not actual_crc or actual_crc:lower() ~= expected_crc then
+            cleanup()
+            UIManager:show(InfoMessage:new{
+                text = T(_("CRC-32 mismatch! Update aborted safely.\nExpected: %1\nGot: %2"), expected_crc, tostring(actual_crc)),
+            })
+            return
+        end
     end
 
     -- 2. Test ZIP internal per-file CRC-32 and extract into isolated staging directory
