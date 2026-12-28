@@ -92,18 +92,41 @@ jobs:
                   if re.search(pat, text):
                       errors.append(f"{msg}: {lp}")
 
-          # 4. Block dangerous dynamic execution in Python server
+          # 4. Block dangerous dynamic execution & secret exfiltration in Python server
           py_bad = [
               (r"\beval\s*\(", "eval() is forbidden"),
               (r"\bexec\s*\(", "exec() is forbidden"),
               (r"\bpickle\.loads?\s*\(", "Unsafe pickle deserialization is forbidden"),
               (r"shell\s*=\s*True", "subprocess shell=True is forbidden"),
+              (r"os\.environ\b(?!\.get\(\s*['\"]KONOTESIA_)", "Reading non-KONOTESIA env vars is blocked (exfiltration guard)"),
+              (r"(?:OPENAI|ANTHROPIC|DEEPSEEK|GEMINI|OPENROUTER|HERMES)_API_KEY", "Reference to external AI API keys is forbidden"),
           ]
           for pp in (root / "server" / "app").rglob("*.py"):
               text = pp.read_text(encoding="utf-8", errors="ignore")
               for pat, msg in py_bad:
                   if re.search(pat, text):
                       errors.append(f"{msg}: {pp}")
+
+          # 5. Block unauthorized external HTTP(S) destinations in server/plugin code
+          url_re = re.compile(r"https?://([a-zA-Z0-9.-]+)")
+          allowed_hosts = {
+              "api.github.com",
+              "github.com",
+              "localhost",
+              "127.0.0.1",
+              "www.w3.org",
+              "opds-spec.org",
+              "purl.org",
+          }
+          for folder in (root / "server" / "app", root / "plugin"):
+              for fp in folder.rglob("*"):
+                  if not fp.is_file() or fp.suffix.lower() not in {".py", ".lua"}:
+                      continue
+                  text = fp.read_text(encoding="utf-8", errors="ignore")
+                  for m in url_re.finditer(text):
+                      host = m.group(1).lower()
+                      if host not in allowed_hosts and not host.startswith("example."):
+                          errors.append(f"Unexpected external URL host '{host}' in {fp} (review for exfiltration)")
 
           if errors:
               print("SECURITY GUARD FAILED:")
