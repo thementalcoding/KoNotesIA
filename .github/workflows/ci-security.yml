@@ -92,12 +92,16 @@ jobs:
                   if re.search(pat, text):
                       errors.append(f"{msg}: {lp}")
 
-          # 4. Block dangerous dynamic execution & secret exfiltration in Python server
+          # 4. Block dangerous dynamic execution, obfuscation & secret exfiltration in Python server
           py_bad = [
               (r"\beval\s*\(", "eval() is forbidden"),
               (r"\bexec\s*\(", "exec() is forbidden"),
+              (r"\b__import__\s*\(", "Dynamic __import__() is forbidden"),
+              (r"\bcompile\s*\(", "Dynamic compile() is forbidden"),
               (r"\bpickle\.loads?\s*\(", "Unsafe pickle deserialization is forbidden"),
               (r"shell\s*=\s*True", "subprocess shell=True is forbidden"),
+              (r"\b(?:base64\.b64decode|bytes\.fromhex|codecs\.decode|zlib\.decompress)\s*\(", "Obfuscated/encoded payload decoding is blocked (exfiltration guard)"),
+              (r"\b(?:urllib\.request|requests\.|smtplib|ftplib|paramiko|socket\.socket|socket\.create_connection)\b", "Unauthorized outbound network client is blocked"),
               (r"os\.environ\b(?!\.get\(\s*['\"]KONOTESIA_)", "Reading non-KONOTESIA env vars is blocked (exfiltration guard)"),
               (r"(?:OPENAI|ANTHROPIC|DEEPSEEK|GEMINI|OPENROUTER|HERMES)_API_KEY", "Reference to external AI API keys is forbidden"),
           ]
