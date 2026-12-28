@@ -1,0 +1,138 @@
+name: Security & CI Checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests-and-sast:
+    name: Python Tests, Bandit SAST & Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and security tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt pytest bandit pip-audit
+
+      - name: Run unit and API tests
+        run: pytest -v server/tests/test_server.py
+
+      - name: Static Application Security Testing (Bandit)
+        run: bandit -r server/app -ll -ii
+
+      - name: Dependency CVE Audit (pip-audit)
+        run: pip-audit -r server/requirements.txt --strict --progress-spinner off
+
+  lua-plugin-and-malicious-guard:
+    name: KOReader Lua Validation & Malicious Code Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install LuaJIT
+        run: sudo apt-get update && sudo apt-get install -y luajit
+
+      - name: Validate Lua syntax
+        run: |
+          luajit -bl plugin/konotesia.koplugin/_meta.lua >/dev/null
+          luajit -bl plugin/konotesia.koplugin/client.lua >/dev/null
+          luajit -bl plugin/konotesia.koplugin/main.lua >/dev/null
+
+      - name: Scan for malicious patterns, Trojan Source, and leaked files
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          root = pathlib.Path(".")
+          errors = []
+
+          # 1. Block forbidden runtime/secret files from ever entering git
+          forbidden_names = {".env", "konotesia.db", "metadata.db"}
+          for p in root.rglob("*"):
+              if ".git" in p.parts:
+                  continue
+              if p.is_file():
+                  if p.name in forbidden_names or p.suffix.lower() in {".db", ".sqlite", ".sqlite3", ".pem", ".key"}:
+                      errors.append(f"Forbidden secret/database file tracked: {p}")
+
+          # 2. Block Unicode Trojan Source (bidi override characters) across all code files
+          bidi_re = re.compile(r"[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")
+          code_exts = {".py", ".lua", ".html", ".js", ".yml", ".yaml", ".sh", ".md"}
+          for p in root.rglob("*"):
+              if ".git" in p.parts or not p.is_file() or p.suffix.lower() not in code_exts:
+                  continue
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              if bidi_re.search(text):
+                  errors.append(f"Unicode Trojan Source / bidi control character detected in {p}")
+
+          # 3. Block dangerous dynamic execution / obfuscation in Lua plugin
+          lua_bad = [
+              (r"\bloadstring\s*\(", "Dynamic loadstring() is forbidden in plugin"),
+              (r"\bdofile\s*\(", "Dynamic dofile() is forbidden in plugin"),
+              (r"\bio\.popen\s*\(", "Shell io.popen() is forbidden in plugin"),
+              (r"curl\s+|wget\s+|nc\s+|bash\s+-c", "Shell network/exec command in Lua plugin"),
+          ]
+          for lp in (root / "plugin").rglob("*.lua"):
+              text = lp.read_text(encoding="utf-8", errors="ignore")
+              for pat, msg in lua_bad:
+                  if re.search(pat, text):
+                      errors.append(f"{msg}: {lp}")
+
+          # 4. Block dangerous dynamic execution in Python server
+          py_bad = [
+              (r"\beval\s*\(", "eval() is forbidden"),
+              (r"\bexec\s*\(", "exec() is forbidden"),
+              (r"\bpickle\.loads?\s*\(", "Unsafe pickle deserialization is forbidden"),
+              (r"shell\s*=\s*True", "subprocess shell=True is forbidden"),
+          ]
+          for pp in (root / "server" / "app").rglob("*.py"):
+              text = pp.read_text(encoding="utf-8", errors="ignore")
+              for pat, msg in py_bad:
+                  if re.search(pat, text):
+                      errors.append(f"{msg}: {pp}")
+
+          if errors:
+              print("SECURITY GUARD FAILED:")
+              for e in errors:
+                  print(" -", e)
+              sys.exit(1)
+          print("Security guard passed with 0 issues.")
+          PY
+
+  secrets-scan:
+    name: Secret Leak Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker-build-check:
+    name: Docker Image Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build server Docker image
+        run: docker build -t konotesia-server:ci ./server
