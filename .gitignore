@@ -1,0 +1,24 @@
+# Local secrets, environment & runtime data (NEVER commit)
+.env
+*.env
+plugin/konotesia.koplugin/.env
+data/
+notes/
+calibre/
+*.db
+*.sqlite3
+*.tmp.zip
+_update_staging/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

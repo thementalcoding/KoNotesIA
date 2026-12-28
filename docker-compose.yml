@@ -1,0 +1,27 @@
+services:
+  konotesia:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    image: konotesia-server:latest
+    container_name: konotesia
+    restart: unless-stopped
+    ports:
+      - "${KONOTESIA_PORT:-8787}:8787"
+    environment:
+      - KONOTESIA_API_TOKEN=${KONOTESIA_API_TOKEN:-}
+      - KONOTESIA_DATA_DIR=/data
+      - KONOTESIA_OBSIDIAN_DIR=/obsidian
+      - KONOTESIA_OBSIDIAN_HOST_DIR=${KONOTESIA_OBSIDIAN_HOST_DIR:-./notes}
+      - KONOTESIA_CALIBRE_DIR=${KONOTESIA_CALIBRE_DIR:-/calibre}
+      - KONOTESIA_CALIBRE_HOST_DIR=${KONOTESIA_CALIBRE_HOST_DIR:-./calibre}
+      - KONOTESIA_CALIBRE_WRITE=${KONOTESIA_CALIBRE_WRITE:-false}
+      - KONOTESIA_MCP_ENABLED=${KONOTESIA_MCP_ENABLED:-true}
+    volumes:
+      - ./data:/data
+      # Point this to your Obsidian vault folder (or any Markdown notes folder)
+      - ${KONOTESIA_OBSIDIAN_HOST_DIR:-./notes}:/obsidian
+      # Point this to your Calibre library folder (the one containing metadata.db)
+      - ${KONOTESIA_CALIBRE_HOST_DIR:-./calibre}:/calibre
+      # Read-only mount of the KOReader plugin source for Wi-Fi OTA ZIP updates
+      - ./plugin/konotesia.koplugin:/plugin:ro

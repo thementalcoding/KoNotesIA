@@ -1,0 +1,391 @@
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from typing import Any, Callable
+
+from mcp.server.mcpserver import MCPServer
+
+from .calibre import CalibreBridge
+from .config import load_settings
+from .storage import Storage
+
+
+def create_mcp_server(
+    storage: Storage,
+    get_calibre: Callable[[], CalibreBridge] | None = None,
+    trigger_device: Callable[[str, str], dict[str, Any]] | None = None,
+    get_status: Callable[[], dict[str, Any]] | None = None,
+) -> MCPServer:
+    mcp = MCPServer(
+        name="KoNotesIA",
+        instructions=(
+            "Access KOReader highlights, e-reader book catalog, Obsidian Markdown export, "
+            "and Calibre library management via KoNotesIA. Use these tools to analyze what books "
+            "the user has on their Kindle/e-reader or in Calibre, filter by topic/category, "
+            "organize tags, and inspect reading highlights."
+        ),
+    )
+
+    def _calibre() -> CalibreBridge:
+        if get_calibre is not None:
+            return get_calibre()
+        cfg = load_settings()
+        return CalibreBridge(cfg.calibre_dir, write_enabled=cfg.calibre_write_enabled)
+
+    @mcp.tool()
+    def list_books(limit: int = 50) -> str:
+        """List books that have synced highlights/notes from KOReader."""
+        books = storage.list_books(limit=max(1, min(limit, 500)))
+        return json.dumps({"count": len(books), "books": books}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def list_device_books(query: str = "", device: str = "", limit: int = 200) -> str:
+        """List or search all books present on the user's e-reader/Kindle catalog (including books without highlights)."""
+        books = storage.list_device_books(
+            query=query or None,
+            device=device or None,
+            limit=max(1, min(limit, 1000)),
+        )
+        return json.dumps({"count": len(books), "books": books}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def get_book_highlights(book_id_or_title: str) -> str:
+        """Get all highlights and notes for a book by its ID or partial title."""
+        result = storage.get_book_highlights(book_id_or_title)
+        if result is None:
+            return json.dumps({"error": f"Book not found: {book_id_or_title}"}, ensure_ascii=False)
+        return json.dumps(result, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def search_highlights(query: str, limit: int = 30) -> str:
+        """Search across all synced highlights, personal notes, chapters, and book titles."""
+        matches = storage.search_highlights(query=query, limit=max(1, min(limit, 200)))
+        return json.dumps({"query": query, "count": len(matches), "matches": matches}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def get_recent_highlights(limit: int = 20) -> str:
+        """Get the most recent highlights and notes across all books."""
+        items = storage.get_recent_highlights(limit=max(1, min(limit, 200)))
+        return json.dumps({"count": len(items), "highlights": items}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def export_book_markdown(book_id_or_title: str) -> str:
+        """Render (and save to the Obsidian folder if configured) the Markdown note for a book."""
+        exported: dict[str, Any] | None = storage.export_book_markdown(book_id_or_title)
+        if exported is None:
+            return json.dumps({"error": f"Book not found: {book_id_or_title}"}, ensure_ascii=False)
+        return json.dumps(exported, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def calibre_status() -> str:
+        """Check whether a Calibre library (metadata.db) is configured and accessible."""
+        return json.dumps(_calibre().status(), ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def calibre_list_books(query: str = "", tag: str = "", limit: int = 100) -> str:
+        """Search or list books in the connected Calibre library, optionally filtered by query or category tag."""
+        bridge = _calibre()
+        st = bridge.status()
+        if not st["available"]:
+            return json.dumps({"error": st.get("error", "Calibre library not configured")}, ensure_ascii=False)
+        books = bridge.list_books(
+            query=query or None,
+            tag=tag or None,
+            limit=max(1, min(limit, 500)),
+        )
+        return json.dumps({"count": len(books), "books": books}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def calibre_get_book(book_id: int) -> str:
+        """Get full details (authors, tags, series, formats, comments) for a Calibre book ID."""
+        bridge = _calibre()
+        if not bridge.status()["available"]:
+            return json.dumps({"error": "Calibre library not available"}, ensure_ascii=False)
+        book = bridge.get_book(book_id)
+        if book is None:
+            return json.dumps({"error": f"Calibre book not found: {book_id}"}, ensure_ascii=False)
+        return json.dumps(book, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def calibre_list_tags() -> str:
+        """List all categories/tags in the connected Calibre library with book counts."""
+        bridge = _calibre()
+        if not bridge.status()["available"]:
+            return json.dumps({"error": "Calibre library not available"}, ensure_ascii=False)
+        tags = bridge.list_tags()
+        return json.dumps({"count": len(tags), "tags": tags}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def calibre_set_book_tags(book_id: int, tags: list[str], mode: str = "add") -> str:
+        """Assign or replace category tags on a Calibre book (mode: 'add' or 'replace'). Requires write access enabled."""
+        bridge = _calibre()
+        try:
+            result = bridge.set_book_tags(book_id=book_id, tags=tags, mode=mode)
+            return json.dumps({"status": "ok", **result}, ensure_ascii=False, indent=2)
+        except Exception as exc:
+            return json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+    @mcp.tool()
+    def queue_book_for_device(
+        calibre_book_id: int,
+        format: str = "epub",
+        device: str = "Kindle",
+        target_folder: str = "",
+    ) -> str:
+        """Queue a book from Calibre to be downloaded automatically by the user's Kindle/KOReader into an optional target_folder."""
+        bridge = _calibre()
+        if not bridge.status()["available"]:
+            return json.dumps({"error": "Calibre library not available"}, ensure_ascii=False)
+        book = bridge.get_book(calibre_book_id)
+        if book is None:
+            return json.dumps({"error": f"Calibre book not found: {calibre_book_id}"}, ensure_ascii=False)
+        fmt = format.strip().lower()
+        resolved = bridge.resolve_book_file(calibre_book_id, fmt)
+        if resolved is None and book["formats"]:
+            fmt = book["formats"][0]["format"].lower()
+            resolved = bridge.resolve_book_file(calibre_book_id, fmt)
+        if resolved is None:
+            return json.dumps({"error": "No downloadable ebook file found for this book"}, ensure_ascii=False)
+        _, filename = resolved
+        item = storage.enqueue_transfer(
+            device=device,
+            calibre_book_id=calibre_book_id,
+            title=book["title"],
+            author=book["authors"],
+            fmt=fmt,
+            filename=filename,
+            target_folder=target_folder,
+        )
+        return json.dumps({"status": "queued", "transfer": item}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def list_device_folders(device: str = "") -> str:
+        """List available category folders on the user's Kindle/KOReader (to choose target_folder when sending books)."""
+        folders = storage.list_device_folders(device=device or None)
+        return json.dumps({"count": len(folders), "folders": folders}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def queue_move_book_on_device(
+        file_path: str,
+        target_folder: str,
+        title: str = "",
+        device: str = "Kindle",
+    ) -> str:
+        """Queue moving an existing book on the Kindle (together with its .sdr notes/progress) to target_folder. Always confirm with user first."""
+        item = storage.enqueue_move(
+            device=device,
+            file_path=file_path,
+            target_folder=target_folder,
+            title=title or file_path.rsplit("/", 1)[-1],
+        )
+        return json.dumps({"status": "queued_move", "transfer": item}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def queue_delete_book_from_device(
+        file_path: str,
+        title: str = "",
+        device: str = "Kindle",
+    ) -> str:
+        """Queue safe removal of a book from the Kindle ONLY if it exists in Calibre (never touches Calibre or saved highlights/Obsidian). Opens an interactive checklist popup on the Kindle so the user can uncheck any book before confirming."""
+        bridge = _calibre()
+        st = bridge.status()
+        if not st["available"]:
+            return json.dumps(
+                {"status": "blocked_calibre_unavailable", "error": "Cannot verify book exists in Calibre; deletion blocked for safety."},
+                ensure_ascii=False,
+            )
+
+        def _norm(s: str) -> str:
+            txt = unicodedata.normalize("NFD", str(s or ""))
+            txt = "".join(ch for ch in txt if unicodedata.category(ch) != "Mn")
+            return re.sub(r"[^a-z0-9]+", " ", txt.lower()).strip()
+
+        raw_name = title or file_path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        target_norm = _norm(raw_name)
+        file_norm = _norm(file_path.rsplit("/", 1)[-1].rsplit(".", 1)[0])
+        calibre_books = bridge.list_books(limit=2000, offset=0)
+
+        matched_calibre = None
+        for cb in calibre_books:
+            ct = _norm(cb.get("title", ""))
+            if not ct:
+                continue
+            if (
+                ct == target_norm
+                or ct == file_norm
+                or (len(ct) >= 10 and (ct[:26] in target_norm or ct[:26] in file_norm or target_norm[:26] in ct))
+            ):
+                matched_calibre = cb
+                break
+
+        if matched_calibre is None:
+            return json.dumps(
+                {
+                    "status": "blocked_not_in_calibre",
+                    "error": f"'{raw_name}' was not found in Calibre. AI deletion is blocked for books not backed up in Calibre; delete manually from the Dashboard if desired.",
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+
+        item = storage.enqueue_delete(
+            device=device,
+            file_path=file_path,
+            title=matched_calibre["title"],
+            author=matched_calibre.get("authors", ""),
+            require_confirm=True,
+        )
+        return json.dumps(
+            {
+                "status": "queued_delete_confirm_on_kindle",
+                "calibre_backup_verified": {"id": matched_calibre["id"], "title": matched_calibre["title"]},
+                "note": "Kindle will show a floating checklist popup so the user can uncheck or confirm before deleting. Highlights in KoNotesIA/Obsidian and the book in Calibre are never deleted.",
+                "transfer": item,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    @mcp.tool()
+    def queue_delete_empty_folder(folder: str, device: str = "Kindle") -> str:
+        """Queue removing an EMPTY folder on the Kindle. Refuses with a warning if the folder contains books (non-empty folders can only be removed with explicit confirmation from the Dashboard)."""
+        try:
+            res = storage.enqueue_delete_folder(device=device, folder=folder, force=False)
+        except ValueError as exc:
+            return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
+        if res.get("requires_confirmation"):
+            return json.dumps({"status": "warning_not_empty", **res}, ensure_ascii=False, indent=2)
+        return json.dumps({"status": "queued_delete_folder", "transfer": res}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def trigger_device_sync(action: str = "download", device: str = "Kindle") -> str:
+        """Trigger the Kindle to immediately execute an action ('download', 'catalog', 'highlights', or 'all') when Remote AI mode is enabled on the device."""
+        if trigger_device is None:
+            return json.dumps({"ok": False, "error": "Remote trigger is only available in HTTP server mode."}, ensure_ascii=False)
+        res = trigger_device(device, action)
+        return json.dumps(res, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def compare_calibre_vs_device(
+        query: str = "",
+        tag: str = "",
+        only_missing: bool = True,
+        device: str = "",
+        limit: int = 40,
+    ) -> str:
+        """Fast server-side comparison between Calibre library and Kindle/e-reader books. Use this in 1 call to find books in Calibre that are missing from the Kindle (optionally filtered by topic/query or tag)."""
+        bridge = _calibre()
+        st = bridge.status()
+        if not st["available"]:
+            return json.dumps({"error": st.get("error", "Calibre not available")}, ensure_ascii=False)
+
+        def _norm(s: str) -> str:
+            txt = unicodedata.normalize("NFD", str(s or ""))
+            txt = "".join(ch for ch in txt if unicodedata.category(ch) != "Mn")
+            return re.sub(r"[^a-z0-9]+", " ", txt.lower()).strip()
+
+        device_books = storage.list_device_books(device=device or None, limit=2000)
+        device_norms: list[str] = []
+        for db in device_books:
+            nt = _norm(db.get("title", ""))
+            nf = _norm(db.get("file_path", "").rsplit("/", 1)[-1].rsplit(".", 1)[0])
+            if nt:
+                device_norms.append(nt)
+            if nf and nf != nt:
+                device_norms.append(nf)
+        device_set = set(device_norms)
+
+        calibre_books = bridge.list_books(tag=tag or None, limit=2000, offset=0)
+        q_norm = _norm(query)
+
+        results: list[dict[str, Any]] = []
+        total_missing = 0
+        total_in_kindle = 0
+
+        for cb in calibre_books:
+            ct = _norm(cb.get("title", ""))
+            # Match exact normalized title or strong prefix/substring (handles Calibre's filename truncation)
+            in_kindle = ct in device_set or (
+                len(ct) >= 12 and any(ct[:28] in dn or dn[:28] in ct for dn in device_norms if len(dn) >= 12)
+            )
+            if in_kindle:
+                total_in_kindle += 1
+            else:
+                total_missing += 1
+
+            if only_missing and in_kindle:
+                continue
+            if q_norm:
+                haystack = _norm(f"{cb.get('title', '')} {cb.get('authors', '')} {' '.join(cb.get('tags') or [])}")
+                if q_norm not in haystack:
+                    continue
+            results.append({
+                "id": cb["id"],
+                "title": cb["title"],
+                "authors": cb["authors"],
+                "tags": cb.get("tags", []),
+                "formats": cb.get("formats", []),
+                "in_kindle": in_kindle,
+            })
+
+        safe_limit = max(1, min(limit, 100))
+        return json.dumps(
+            {
+                "total_calibre": len(calibre_books),
+                "total_on_device": len(device_books),
+                "total_in_kindle": total_in_kindle,
+                "total_missing": total_missing,
+                "filtered_count": len(results),
+                "showing": min(len(results), safe_limit),
+                "books": results[:safe_limit],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    @mcp.tool()
+    def list_pending_transfers(device: str = "") -> str:
+        """List books currently queued for delivery to the user's Kindle/KOReader."""
+        items = storage.list_transfers(device=device or None, status="pending")
+        return json.dumps({"count": len(items), "transfers": items}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def get_device_status() -> str:
+        """Read current KoNotesIA Dashboard status, Kindle remote mode, last activity, and public settings (without needing the Dashboard REST API token)."""
+        if get_status is not None:
+            return json.dumps(get_status(), ensure_ascii=False, indent=2)
+        cfg = load_settings()
+        return json.dumps(
+            {
+                "settings": cfg.to_public_dict(),
+                "calibre": _calibre().status(),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    @mcp.tool()
+    def get_server_errors(limit: int = 20, source: str = "") -> str:
+        """Read recent KoNotesIA server and Kindle plugin error logs without needing the REST API token. Optional source filter: 'server', 'kindle-api', or 'kindle-plugin'."""
+        safe_limit = max(1, min(int(limit), 100))
+        items = storage.list_errors(limit=safe_limit)
+        if source.strip():
+            src = source.strip().lower()
+            items = [e for e in items if str(e.get("source", "")).lower() == src]
+        return json.dumps({"count": len(items), "errors": items}, ensure_ascii=False, indent=2)
+
+    return mcp
+
+
+def main() -> None:
+    """Run the KoNotesIA MCP server over stdio (for local AI clients)."""
+    settings = load_settings()
+    storage = Storage(db_path=settings.db_path, obsidian_dir=settings.obsidian_dir)
+    mcp = create_mcp_server(storage)
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
