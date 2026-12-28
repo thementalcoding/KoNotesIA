@@ -6,7 +6,7 @@
 
 ## Funcionalidades
 
-### 1. Plugin de KOReader (`plugin/konotesia.koplugin` — v0.2.7)
+### 1. Plugin de KOReader (`plugin/konotesia.koplugin` — v0.0.1)
 - Sincroniza subrayados y notas del libro actual (incluyendo subrayados recién hechos en memoria) o de todo tu historial (`Sync current book highlights`, `Sync all highlights in history`).
 - Sube el **catálogo completo de libros** de tu e-reader (`Sync device library catalog`) para que la IA y el Dashboard sepan qué libros llevas encima.
 - **Descarga automática, movimiento y borrado seguro** (`Download queued books`): descarga libros encolados desde Calibre o subida directa en la **subcarpeta exacta** que elijas, mueve libros entre carpetas conservando sus `.sdr` y tu historial, elimina carpetas vacías (con protección ante carpetas con archivos) o retira libros del dispositivo con menú interactivo de confirmación en el Kindle (solo si existen en Calibre) sin tocar Calibre ni perder tus subrayados, **refrescando automáticamente la pantalla de KOReader**.

@@ -141,7 +141,7 @@
 </head>
 <body>
   <header>
-    <h1>KoNotesIA <span class="badge" id="versionBadge">v0.2.7</span></h1>
+    <h1>KoNotesIA <span class="badge" id="versionBadge">v0.0.1</span> <a id="ghUpdateBadge" class="badge" href="https://github.com/thementalcoding/KoNotesIA/releases/latest" target="_blank" rel="noopener" style="text-decoration:none;cursor:pointer;" title="Comprobar actualizaciones en GitHub">GitHub: ...</a></h1>
     <div class="row">
       <span class="badge" id="kindleBadge">Kindle: esperando...</span>
       <span class="badge" id="calibreBadge">Calibre: comprobando...</span>
@@ -394,10 +394,41 @@
       if (name === 'errors') loadErrors();
     }
 
+    let _ghCheckedOnce = false;
+    async function checkGithubUpdate(force = false) {
+      if (_ghCheckedOnce && !force) return;
+      _ghCheckedOnce = true;
+      const badge = document.getElementById('ghUpdateBadge');
+      if (!badge) return;
+      try {
+        const res = await fetch('/api/v1/updates/check' + (force ? '?force=true' : ''));
+        const u = await res.json();
+        if (!u.ok) {
+          badge.textContent = 'GitHub: sin comprobar';
+          badge.className = 'badge';
+          return;
+        }
+        badge.href = u.release_url || 'https://github.com/thementalcoding/KoNotesIA/releases/latest';
+        if (u.update_available) {
+          badge.textContent = `⬆ Nueva v${u.latest_version} en GitHub`;
+          badge.className = 'badge warn';
+          badge.title = 'Hay una nueva release en GitHub. Ejecuta: git pull && docker compose up -d --build';
+        } else {
+          badge.textContent = `✓ GitHub v${u.latest_version}`;
+          badge.className = 'badge ok';
+          badge.title = 'Servidor y Dashboard al día con la última release de GitHub';
+        }
+      } catch (_) {
+        badge.textContent = 'GitHub: offline';
+        badge.className = 'badge';
+      }
+    }
+
     async function loadAll() {
       const res = await fetch('/health');
       const h = await res.json();
-      document.getElementById('versionBadge').textContent = 'v' + (h.version || '0.2.7');
+      document.getElementById('versionBadge').textContent = 'v' + (h.version || '0.0.1');
+      checkGithubUpdate();
       document.getElementById('statBooks').textContent = h.books ?? 0;
       document.getElementById('statHighlights').textContent = h.highlights ?? 0;
       document.getElementById('statDeviceBooks').textContent = h.device_books ?? 0;

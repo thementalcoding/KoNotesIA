@@ -6,7 +6,7 @@
 
 ## Features
 
-### 1. KOReader Plugin (`plugin/konotesia.koplugin` — v0.2.7)
+### 1. KOReader Plugin (`plugin/konotesia.koplugin` — v0.0.1)
 - Syncs highlights and notes from the currently open book (including unsaved in-memory highlights) or your entire reading history (`Sync current book highlights`, `Sync all highlights in history`).
 - Uploads your e-reader's **complete book catalog** (`Sync device library catalog`) so your AI assistant and Dashboard know what is on your device.
 - **Automated download, safe folder moves, and protected deletion** (`Download queued books`): downloads books queued from Calibre or direct upload into your chosen **target subfolder**, moves books between folders while preserving `.sdr` sidecars and `ReadHistory`, deletes empty folders safely, and supports interactive checkbox deletion on the e-reader (only for books backed up in Calibre, never touching Calibre or your highlights), **automatically refreshing the KOReader UI**.

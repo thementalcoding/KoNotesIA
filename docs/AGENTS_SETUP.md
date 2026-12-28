@@ -38,7 +38,7 @@ docker compose up -d --build
 curl -fsS http://127.0.0.1:8787/health
 ```
 
-Expected response: `{"status":"ok","service":"konotesia","version":"0.2.7",...}`.
+Expected response: `{"status":"ok","service":"konotesia","version":"0.0.1",...}`.
 
 ---
 

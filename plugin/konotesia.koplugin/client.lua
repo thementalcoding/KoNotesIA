@@ -33,7 +33,7 @@ local function doRequest(method, url, token, body_table, sink_file_path, _redire
 
     local headers = {
         ["Accept"] = sink_file_path and "*/*" or "application/vnd.github+json, application/json",
-        ["User-Agent"] = "KoNotesIA-KOReader/0.2.7",
+        ["User-Agent"] = "KoNotesIA-KOReader/0.0.1",
     }
 
     if token and token ~= "" then

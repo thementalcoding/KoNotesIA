@@ -233,7 +233,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="KoNotesIA Server",
         description="Self-hosted KOReader highlight & catalog hub with Obsidian export, Calibre bridge, OPDS, and MCP server.",
-        version="0.2.7",
+        version="0.0.1",
         lifespan=lifespan,
     )
     app.state.storage = storage
@@ -362,7 +362,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "service": "konotesia",
-            "version": "0.2.7",
+            "version": "0.0.1",
             "auth_required": bool(cfg.api_token),
             "mcp_enabled": cfg.mcp_enabled,
             "mcp_activity": {
@@ -715,7 +715,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         main_text = (plugin_dir / "main.lua").read_text(encoding="utf-8")
         m = re.search(r'PLUGIN_VERSION\s*=\s*"([^"]+)"', main_text)
-        version = m.group(1) if m else "0.2.0"
+        version = m.group(1) if m else "0.0.1"
 
         buf = io.BytesIO()
         included: list[str] = []
@@ -738,6 +738,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "sha256": sha256_hex,
             "zip_bytes": zip_bytes,
         }
+
+    GITHUB_REPO = os.getenv("KONOTESIA_GITHUB_REPO", "thementalcoding/KoNotesIA").strip()
+    _gh_update_cache: dict[str, Any] = {"ts": 0.0, "data": None}
+
+    @app.get("/api/v1/updates/check")
+    def check_github_updates(force: bool = Query(default=False)) -> dict[str, Any]:
+        """Check latest release on GitHub so Dashboard can notify when a new version is available."""
+        import time
+
+        now = time.time()
+        if not force and _gh_update_cache["data"] is not None and (now - _gh_update_cache["ts"]) < 300:
+            return _gh_update_cache["data"]
+        current = "0.0.1"
+        url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+        try:
+            resp = httpx.get(
+                url,
+                headers={"Accept": "application/vnd.github+json", "User-Agent": f"KoNotesIA/{current}"},
+                timeout=6.0,
+                follow_redirects=True,
+            )
+            if resp.status_code != 200:
+                return {
+                    "ok": False,
+                    "repo": GITHUB_REPO,
+                    "current_version": current,
+                    "error": f"GitHub HTTP {resp.status_code}",
+                }
+            data = resp.json()
+            latest = str(data.get("tag_name") or "").lstrip("v").strip()
+            result = {
+                "ok": True,
+                "repo": GITHUB_REPO,
+                "current_version": current,
+                "latest_version": latest,
+                "update_available": bool(latest and latest != current),
+                "release_url": data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases/latest",
+                "published_at": data.get("published_at") or "",
+            }
+            _gh_update_cache["ts"] = now
+            _gh_update_cache["data"] = result
+            return result
+        except Exception as exc:
+            return {
+                "ok": False,
+                "repo": GITHUB_REPO,
+                "current_version": current,
+                "error": str(exc),
+            }
 
     @app.get("/api/v1/plugin/latest", dependencies=[Depends(verify_token)])
     def plugin_latest() -> dict[str, Any]:
