@@ -59,6 +59,7 @@ Resumen de funcionalidades completadas y próximos pasos para continuar el desar
 ## Próximos pasos (v0.0.2+)
 
 ### Corto plazo
+- [ ] **Detección de libros ya leídos en Obsidian / consultas puntuales (Issue #11)**: cruzar `device_books` y `reading_stat_books` con los libros marcados como leídos en Obsidian (`Control.base` / fichas al 100%) para detectar automáticamente cuando un libro abierto brevemente en el Kindle (ej. `0,4%`, consulta puntual de un libro leído hace años) ya estaba leído anteriormente, mostrar un aviso/badge **`Ya leído / Consulta`** en *Estadísticas & Calendario* y *Kindle & Cola* sin ensuciar el conteo anual, y exponerlo vía MCP.
 - [x] **Sincronización automática de Reading Statistics de KOReader (`statistics.sqlite3`) → Dashboard y MCP (v0.0.2)**:
   - Sincronización automática (al cerrar libro, manual y remota vía IA) desde `plugin/konotesia.koplugin` de `statistics.sqlite3` (`book` + `page_stat_data` agregados por día).
   - Nueva pestaña **Estadísticas & Calendario** en el Dashboard con **Reading Progress**, **Time Range** y **Calendar View** interactivo + rachas.
