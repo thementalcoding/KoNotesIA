@@ -394,13 +394,29 @@ def create_mcp_server(
         )
         return json.dumps(data, ensure_ascii=False, indent=2)
 
+    @mcp.tool()
+    def list_read_books_on_device(device: str = "") -> str:
+        """List books currently on the Kindle that are already marked as read in Obsidian or manually (to help clean up the e-reader)."""
+        items = storage.find_read_books_on_device(device=device or None)
+        return json.dumps({"count": len(items), "books": items}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def mark_book_as_read(title: str, is_read: bool = True) -> str:
+        """Mark (or unmark) a book title as previously read so brief lookups on the Kindle appear as 'Leído · Consulta' instead of in-progress."""
+        res = storage.set_read_override(title=title, is_read=is_read)
+        return json.dumps({"status": "ok", **res}, ensure_ascii=False, indent=2)
+
     return mcp
 
 
 def main() -> None:
     """Run the KoNotesIA MCP server over stdio (for local AI clients)."""
     settings = load_settings()
-    storage = Storage(db_path=settings.db_path, obsidian_dir=settings.obsidian_dir)
+    storage = Storage(
+        db_path=settings.db_path,
+        obsidian_dir=settings.obsidian_dir,
+        obsidian_books_dir=settings.obsidian_books_dir,
+    )
     mcp = create_mcp_server(storage)
     mcp.run(transport="stdio")
 

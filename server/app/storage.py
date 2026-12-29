@@ -3,9 +3,31 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+def _norm_book_title(text: str) -> str:
+    raw = unicodedata.normalize("NFD", str(text or ""))
+    raw = "".join(ch for ch in raw if unicodedata.category(ch) != "Mn")
+    raw = re.sub(r"\([^)]*\)", " ", raw)
+    raw = re.sub(r"[^a-z0-9]+", " ", raw.lower()).strip()
+    return raw
+
+
+def _titles_match(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
+    if len(shorter) >= 8 and shorter in longer:
+        return True
+    if len(shorter) >= 14 and shorter[:22] == longer[:22]:
+        return True
+    return False
 
 
 def _utc_now_iso() -> str:
@@ -49,9 +71,15 @@ def _parse_title_and_author(title: str, author: str) -> tuple[str, str]:
 
 
 class Storage:
-    def __init__(self, db_path: Path, obsidian_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        db_path: Path,
+        obsidian_dir: Path | None = None,
+        obsidian_books_dir: Path | None = None,
+    ) -> None:
         self.db_path = db_path
         self.obsidian_dir = obsidian_dir
+        self.obsidian_books_dir = obsidian_books_dir
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         if self.obsidian_dir is not None:
             self.obsidian_dir.mkdir(parents=True, exist_ok=True)
@@ -163,6 +191,14 @@ class Storage:
                     synced_at TEXT NOT NULL,
                     PRIMARY KEY (device, book_id, read_date),
                     FOREIGN KEY (book_id) REFERENCES reading_stat_books(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS read_overrides (
+                    norm_title TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    is_read INTEGER NOT NULL DEFAULT 1,
+                    source TEXT NOT NULL DEFAULT 'manual',
+                    updated_at TEXT NOT NULL
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_highlights_book_id ON highlights(book_id);
@@ -642,7 +678,16 @@ class Storage:
                 ),
                 params,
             ).fetchall()
-        return [dict(r) for r in rows]
+        known = self.get_known_read_books(include_device_history=False)
+        items: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            src = self._match_known_read(d.get("title", ""), known)
+            d["read_in_obsidian"] = src == "obsidian"
+            d["previously_read"] = bool(src)
+            d["read_source"] = src
+            items.append(d)
+        return items
 
     def sync_book(
         self,
@@ -1153,18 +1198,33 @@ class Storage:
 
         books_progress: list[dict[str, Any]] = []
         finished_count = 0
+        previously_read_count = 0
+        known_read = self.get_known_read_books(include_device_history=True)
         for r in book_rows:
             pages = int(r["pages"] or 0)
             tot_pages = int(r["total_read_pages"] or 0)
             range_pages = int(r["range_pages_read"] or 0)
-            # Estimate completion % cleanly
+            # Estimate completion % overall and within the selected time range
             if pages > 0:
                 pct = min(100.0, round((max(tot_pages, range_pages) / pages) * 100.0, 1))
+                range_pct = min(100.0, round((range_pages / pages) * 100.0, 1))
             else:
                 pct = 0.0
-            is_finished = pct >= 85.0 and pages >= 20
-            if is_finished:
+                range_pct = 0.0
+
+            read_src = self._match_known_read(r["title"], known_read)
+            # A book is genuinely finished in this range if user read >=70% of it in the range (or >=85% overall with >=20% in range)
+            finished_in_range = pages >= 20 and (range_pct >= 70.0 or (pct >= 85.0 and range_pct >= 20.0))
+            is_prev_read = bool(read_src) and not finished_in_range
+            if finished_in_range:
+                reading_mode = "finished"
                 finished_count += 1
+            elif is_prev_read:
+                reading_mode = "reference" if range_pct < 10.0 else "reread"
+                previously_read_count += 1
+            else:
+                reading_mode = "reading"
+
             dur_sec = int(r["range_duration_sec"] or 0)
             books_progress.append(
                 {
@@ -1176,7 +1236,13 @@ class Storage:
                     "total_read_pages": tot_pages,
                     "range_pages_read": range_pages,
                     "percent_finished": pct,
-                    "finished": is_finished,
+                    "range_percent": range_pct,
+                    "finished": finished_in_range or is_prev_read,
+                    "finished_in_range": finished_in_range,
+                    "read_in_obsidian": read_src == "obsidian",
+                    "previously_read": is_prev_read,
+                    "read_source": read_src,
+                    "reading_mode": reading_mode,
                     "range_duration_sec": dur_sec,
                     "range_duration_min": round(dur_sec / 60.0, 1),
                     "range_duration_hours": round(dur_sec / 3600.0, 2),
@@ -1208,9 +1274,145 @@ class Storage:
                 "avg_min_per_active_day": avg_min_per_active_day,
                 "books_read_count": len(books_progress),
                 "books_finished_count": finished_count,
+                "books_previously_read_count": previously_read_count,
                 "best_streak_days": best_streak,
                 "latest_streak_days": current_streak,
             },
             "books": books_progress,
             "calendar": calendar_days,
         }
+
+    # --- Obsidian Read-Book Detection & Manual Overrides (Issue #11) ---
+
+    def set_read_override(self, title: str, is_read: bool = True) -> dict[str, Any]:
+        clean = (title or "").strip()
+        norm = _norm_book_title(clean)
+        if not norm:
+            raise ValueError("Book title cannot be empty")
+        now = _utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO read_overrides (norm_title, title, is_read, source, updated_at)
+                VALUES (?, ?, ?, 'manual', ?)
+                ON CONFLICT(norm_title) DO UPDATE SET
+                    title = excluded.title,
+                    is_read = excluded.is_read,
+                    source = 'manual',
+                    updated_at = excluded.updated_at
+                """,
+                (norm, clean, 1 if is_read else 0, now),
+            )
+        return {"title": clean, "norm_title": norm, "is_read": bool(is_read), "updated_at": now}
+
+    def scan_obsidian_read_books(self) -> dict[str, str]:
+        """Scan configured Obsidian book/notes folders and return {norm_title: raw_title} for finished books."""
+        found: dict[str, str] = {}
+        dirs: list[Path] = []
+        for candidate in (self.obsidian_books_dir, self.obsidian_dir):
+            if candidate is not None and candidate.is_dir() and candidate not in dirs:
+                dirs.append(candidate)
+
+        done_statuses = {"leido", "leído", "terminado", "read", "finished", "completed", "completado"}
+
+        for folder in dirs:
+            for md_file in folder.glob("*.md"):
+                try:
+                    head = md_file.read_text(encoding="utf-8", errors="ignore")[:3500]
+                except OSError:
+                    continue
+
+                # Special case: parse "## ✅ LEÍDOS" markdown table in Lista Maestra de Lectura.md
+                if "lista maestra" in md_file.name.lower():
+                    in_read_section = False
+                    for line in head.splitlines():
+                        low = line.lower()
+                        if line.startswith("## "):
+                            in_read_section = "leído" in low or "leido" in low
+                            continue
+                        if in_read_section and line.strip().startswith("|"):
+                            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                            if cells and not cells[0].startswith("-") and "libro" not in cells[0].lower():
+                                raw_t = re.sub(r"^\d+\.\s*", "", cells[0]).strip(" *~")
+                                nt = _norm_book_title(raw_t)
+                                if nt:
+                                    found[nt] = raw_t
+                    continue
+
+                # Parse YAML frontmatter
+                if not head.startswith("---"):
+                    continue
+                end_idx = head.find("\n---", 3)
+                if end_idx == -1:
+                    continue
+                fm = head[3:end_idx]
+
+                is_done = False
+                tp_m = re.search(r"(?mi)^totalPage:\s*(\d+)", fm)
+                pr_m = re.search(r"(?mi)^PagesRead:\s*(\d+)", fm)
+                if tp_m and pr_m and int(tp_m.group(1)) > 0 and int(pr_m.group(1)) >= int(tp_m.group(1)):
+                    is_done = True
+
+                prog_m = re.search(r"(?mi)^progress:\s*([0-9]+(?:\.[0-9]+)?)\s*%?", fm)
+                if prog_m and float(prog_m.group(1)) >= 90.0:
+                    is_done = True
+
+                st_m = re.search(r"(?mi)^(?:status|estado):\s*([^\n]+)", fm)
+                if st_m and st_m.group(1).strip().strip("'\"").lower() in done_statuses:
+                    is_done = True
+
+                if not is_done:
+                    continue
+
+                title_m = re.search(r'(?mi)^title:\s*"?([^"\n]+)"?', fm)
+                raw_title = title_m.group(1).strip() if title_m else md_file.stem
+                for candidate_title in (raw_title, md_file.stem):
+                    nt = _norm_book_title(candidate_title)
+                    if nt:
+                        found[nt] = raw_title
+        return found
+
+    def get_known_read_books(self, include_device_history: bool = True) -> dict[str, str]:
+        """Return {norm_title: source} combining Obsidian, historical Kindle 90%+ books, and manual overrides."""
+        known: dict[str, str] = {}
+
+        if include_device_history:
+            with self._connect() as conn:
+                for tbl in ("device_books", "books"):
+                    rows = conn.execute(
+                        f"SELECT title FROM {tbl} WHERE COALESCE(percent_finished, 0) >= 0.90"  # nosec B608
+                    ).fetchall()
+                    for r in rows:
+                        nt = _norm_book_title(r["title"])
+                        if nt:
+                            known[nt] = "kindle_history"
+
+        for nt in self.scan_obsidian_read_books():
+            known[nt] = "obsidian"
+
+        with self._connect() as conn:
+            ov_rows = conn.execute("SELECT norm_title, is_read FROM read_overrides").fetchall()
+            for r in ov_rows:
+                if int(r["is_read"]):
+                    known[r["norm_title"]] = "manual"
+                else:
+                    known.pop(r["norm_title"], None)
+
+        return known
+
+    @staticmethod
+    def _match_known_read(title: str, known: dict[str, str]) -> str:
+        nt = _norm_book_title(title)
+        if not nt:
+            return ""
+        if nt in known:
+            return known[nt]
+        for k, src in known.items():
+            if _titles_match(nt, k):
+                return src
+        return ""
+
+    def find_read_books_on_device(self, device: str | None = None) -> list[dict[str, Any]]:
+        """List books currently on the Kindle that are already marked as read in Obsidian or manually."""
+        items = self.list_device_books(device=device, limit=1000)
+        return [b for b in items if b.get("previously_read")]

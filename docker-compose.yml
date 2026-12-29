@@ -13,6 +13,8 @@ services:
       - KONOTESIA_DATA_DIR=/data
       - KONOTESIA_OBSIDIAN_DIR=/obsidian
       - KONOTESIA_OBSIDIAN_HOST_DIR=${KONOTESIA_OBSIDIAN_HOST_DIR:-./notes}
+      - KONOTESIA_OBSIDIAN_BOOKS_DIR=/obsidian_books
+      - KONOTESIA_OBSIDIAN_BOOKS_HOST_DIR=${KONOTESIA_OBSIDIAN_BOOKS_HOST_DIR:-}
       - KONOTESIA_CALIBRE_DIR=${KONOTESIA_CALIBRE_DIR:-/calibre}
       - KONOTESIA_CALIBRE_HOST_DIR=${KONOTESIA_CALIBRE_HOST_DIR:-./calibre}
       - KONOTESIA_CALIBRE_WRITE=${KONOTESIA_CALIBRE_WRITE:-false}
@@ -21,6 +23,8 @@ services:
       - ./data:/data
       # Point this to your Obsidian vault folder (or any Markdown notes folder)
       - ${KONOTESIA_OBSIDIAN_HOST_DIR:-./notes}:/obsidian
+      # Optional read-only mount of your Obsidian book notes folder (e.g. Control.base / book sheets)
+      - ${KONOTESIA_OBSIDIAN_BOOKS_HOST_DIR:-./notes}:/obsidian_books:ro
       # Point this to your Calibre library folder (the one containing metadata.db)
       - ${KONOTESIA_CALIBRE_HOST_DIR:-./calibre}:/calibre
       # Read-only mount of the KOReader plugin source for Wi-Fi OTA ZIP updates

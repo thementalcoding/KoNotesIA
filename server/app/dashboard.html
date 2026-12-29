@@ -391,6 +391,7 @@
         <li><code>queue_book_for_device</code> — Envía libros de Calibre a la cola de descarga automática de tu Kindle.</li>
         <li><code>list_books</code>, <code>get_book_highlights</code>, <code>search_highlights</code>, <code>export_book_markdown</code> — Consulta subrayados y exporta a Obsidian.</li>
         <li><code>get_reading_stats</code> — Consulta Reading Progress, Time Range y Calendar View por año, mes o rango de fechas.</li>
+        <li><code>list_read_books_on_device</code>, <code>mark_book_as_read</code> — Detecta libros ya leídos en Obsidian presentes en el Kindle y marca consultas/relecturas.</li>
       </ul>
     </section>
 
@@ -887,16 +888,20 @@
         <span style="font-size:0.84rem;color:var(--muted);">${devicePage} / ${totalPages}</span>
         <button class="secondary" ${devicePage >= totalPages ? 'disabled' : ''} onclick="renderDeviceBooksPage(${devicePage + 1})">Siguiente →</button>
       ` : '';
-      document.getElementById('deviceTable').innerHTML = slice.map(b => `
+      document.getElementById('deviceTable').innerHTML = slice.map(b => {
+        const readTag = b.read_in_obsidian
+          ? '<span class="badge ok" style="margin-left:6px;font-size:0.72rem;" title="Detectado como terminado en tus notas de Obsidian">✓ Leído en Obsidian</span>'
+          : (b.previously_read ? '<span class="badge ok" style="margin-left:6px;font-size:0.72rem;" title="Marcado manualmente como ya leído">✓ Ya leído</span>' : '');
+        return `
         <tr>
           <td>${escapeHtml(b.device)}</td>
-          <td><strong>${escapeHtml(b.title)}</strong></td>
+          <td><strong>${escapeHtml(b.title)}</strong>${readTag}</td>
           <td>${escapeHtml(b.author)}</td>
           <td>${escapeHtml(b.format || '')}</td>
           <td>${b.percent_finished != null ? Math.round(b.percent_finished * 100) + '%' : '—'}</td>
           <td><button class="secondary" style="color:var(--err);" onclick="queueDeleteBook('${escapeHtml(b.file_path)}', '${escapeHtml(b.title)}', '${escapeHtml(b.author)}', '${escapeHtml(b.device)}')">Quitar del Kindle</button></td>
-        </tr>
-      `).join('') || '<tr><td colspan="6" style="color:var(--muted);">Aún no se ha sincronizado el catálogo del Kindle.</td></tr>';
+        </tr>`;
+      }).join('') || '<tr><td colspan="6" style="color:var(--muted);">Aún no se ha sincronizado el catálogo del Kindle.</td></tr>';
     }
 
     async function loadHighlightBooks() {
@@ -1160,7 +1165,24 @@
         } else {
           tbody.innerHTML = books.map(b => {
             const pct = Number(b.percent_finished || 0);
-            const badge = b.finished ? '<span class="badge ok">Terminado</span>' : `<span class="badge">${pct}%</span>`;
+            const rpct = Number(b.range_percent ?? pct);
+            const mode = b.reading_mode || (b.finished ? 'finished' : 'reading');
+            const srcMap = { obsidian: 'Obsidian', kindle_history: 'Histórico Kindle', manual: 'Manual' };
+            const srcLabel = srcMap[b.read_source] || 'Histórico';
+            const safeTitleAttr = escapeHtml(b.title).replace(/'/g, '&#39;');
+            let badge = '';
+            if (mode === 'finished') {
+              badge = '<span class="badge ok">✓ Terminado</span>';
+            } else if (mode === 'reference') {
+              badge = `<span class="badge ok" title="Ya leído anteriormente (${srcLabel})">✓ Leído</span>`
+                + `<div style="font-size:0.74rem;color:var(--muted);margin-top:3px;" title="Consulta puntual (${srcLabel})">🔍 ${rpct}%</div>`;
+            } else if (mode === 'reread') {
+              badge = `<span class="badge ok" title="Ya leído anteriormente (${srcLabel})">✓ Leído</span>`
+                + `<div style="font-size:0.74rem;color:var(--accent);margin-top:3px;" title="Relectura en curso (${srcLabel})">↻ ${rpct}%</div>`;
+            } else {
+              badge = `<span class="badge">${pct}%</span>`
+                + `<div style="margin-top:4px;"><button class="secondary" style="padding:2px 7px;font-size:0.7rem;" onclick="toggleBookAlreadyRead('${safeTitleAttr}', true)" title="Marcar como ya leído anteriormente">Marcar leído</button></div>`;
+            }
             return `<tr>
               <td><strong>${escapeHtml(b.title)}</strong><div style="font-size:0.8rem;color:var(--muted);">${escapeHtml(b.author)}</div></td>
               <td>${badge}</td>
@@ -1173,6 +1195,22 @@
         }
       } catch (err) {
         console.warn('loadReadingStats error', err);
+      }
+    }
+
+    async function toggleBookAlreadyRead(title, isRead) {
+      try {
+        const res = await fetch('/api/v1/reading-stats/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ title, is_read: isRead }),
+        });
+        if (res.ok) {
+          loadReadingStats();
+          loadDeviceBooks();
+        }
+      } catch (err) {
+        console.warn('toggleBookAlreadyRead error', err);
       }
     }
 

@@ -262,3 +262,76 @@ def test_reading_stats_sync_and_summary(tmp_path: Path) -> None:
     assert len(summary["calendar"]) == 2
     assert summary["books"][0]["title"] == "Las cajitas del exito"
     assert summary["books"][0]["finished"] is True
+
+
+def test_obsidian_read_detection_and_reference_mode(tmp_path: Path) -> None:
+    books_dir = tmp_path / "obsidian_books"
+    books_dir.mkdir(parents=True, exist_ok=True)
+    (books_dir / "Deja de ser tu.md").write_text(
+        "---\ntitle: Deja de ser tú\ntotalPage: 552\nPagesRead: 552\n---\nResumen\n",
+        encoding="utf-8",
+    )
+
+    settings = _make_settings(tmp_path)
+    settings.obsidian_books_dir = books_dir
+    app = create_app(settings)
+    client = TestClient(app)
+
+    # Catalog includes a book already finished in Obsidian
+    client.post(
+        "/api/v1/device/catalog",
+        json={
+            "device": "Kindle",
+            "books": [
+                {
+                    "title": "Deja de ser tú",
+                    "author": "Joe Dispenza",
+                    "format": "epub",
+                    "file_path": "/mnt/us/documents/Deja de ser tu.epub",
+                    "percent_finished": 0.05,
+                }
+            ],
+        },
+    )
+
+    alerts = client.get("/api/v1/device/read-alerts").json()
+    assert alerts["count"] == 1
+    assert alerts["books"][0]["read_in_obsidian"] is True
+
+    # Brief consultation (2 pages of 552 -> 0.4%) should be flagged as reference, not in-progress
+    client.post(
+        "/api/v1/reading-stats/sync",
+        json={
+            "device": "Kindle",
+            "books": [
+                {
+                    "koreader_book_id": 22,
+                    "title": "Deja de ser tú",
+                    "author": "Joe Dispenza",
+                    "pages": 552,
+                    "total_read_time": 120,
+                    "total_read_pages": 2,
+                }
+            ],
+            "daily_rows": [
+                {
+                    "koreader_book_id": 22,
+                    "read_date": "2026-05-10",
+                    "duration_sec": 120,
+                    "pages_read": 2,
+                }
+            ],
+        },
+    )
+    summary = client.get("/api/v1/reading-stats/summary", params={"year": 2026}).json()
+    book = summary["books"][0]
+    assert book["read_in_obsidian"] is True
+    assert book["previously_read"] is True
+    assert book["reading_mode"] == "reference"
+    assert summary["summary"]["books_finished_count"] == 0
+    assert summary["summary"]["books_previously_read_count"] == 1
+
+    # Manual read override works for books not in Obsidian
+    mark = client.post("/api/v1/reading-stats/mark-read", json={"title": "Marca Roja", "is_read": True})
+    assert mark.status_code == 200
+    assert mark.json()["is_read"] is True

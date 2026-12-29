@@ -19,6 +19,8 @@ class Settings:
     calibre_host_dir: str
     calibre_write_enabled: bool
     mcp_enabled: bool
+    obsidian_books_dir: Path | None = None
+    obsidian_books_host_dir: str = ""
 
     @property
     def db_path(self) -> Path:
@@ -33,6 +35,8 @@ class Settings:
             "data_dir": str(self.data_dir),
             "obsidian_dir": str(self.obsidian_dir) if self.obsidian_dir else "",
             "obsidian_host_dir": self.obsidian_host_dir,
+            "obsidian_books_dir": str(self.obsidian_books_dir) if self.obsidian_books_dir else "",
+            "obsidian_books_host_dir": self.obsidian_books_host_dir,
             "calibre_dir": str(self.calibre_dir) if self.calibre_dir else "",
             "calibre_host_dir": self.calibre_host_dir,
             "calibre_write_enabled": self.calibre_write_enabled,
@@ -67,6 +71,7 @@ def _parse_bool(raw: str | bool | None, default: bool = False) -> bool:
 def load_settings() -> Settings:
     data_dir = Path(os.getenv("KONOTESIA_DATA_DIR", "./data")).resolve()
     obsidian_dir = _parse_optional_path(os.getenv("KONOTESIA_OBSIDIAN_DIR", ""))
+    obsidian_books_dir = _parse_optional_path(os.getenv("KONOTESIA_OBSIDIAN_BOOKS_DIR", ""))
     calibre_dir = _parse_optional_path(os.getenv("KONOTESIA_CALIBRE_DIR", ""))
     calibre_write_enabled = _parse_bool(os.getenv("KONOTESIA_CALIBRE_WRITE", "false"), False)
 
@@ -94,4 +99,6 @@ def load_settings() -> Settings:
         calibre_host_dir=os.getenv("KONOTESIA_CALIBRE_HOST_DIR", "").strip(),
         calibre_write_enabled=calibre_write_enabled,
         mcp_enabled=_parse_bool(os.getenv("KONOTESIA_MCP_ENABLED", "true"), True),
+        obsidian_books_dir=obsidian_books_dir,
+        obsidian_books_host_dir=os.getenv("KONOTESIA_OBSIDIAN_BOOKS_HOST_DIR", "").strip(),
     )

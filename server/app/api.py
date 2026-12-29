@@ -166,9 +166,18 @@ class ReadingStatsSyncRequest(BaseModel):
     daily_rows: list[ReadingStatDayItem] = Field(default_factory=list)
 
 
+class ReadOverrideRequest(BaseModel):
+    title: str = Field(..., min_length=1)
+    is_read: bool = True
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or load_settings()
-    storage = Storage(db_path=cfg.db_path, obsidian_dir=cfg.obsidian_dir)
+    storage = Storage(
+        db_path=cfg.db_path,
+        obsidian_dir=cfg.obsidian_dir,
+        obsidian_books_dir=cfg.obsidian_books_dir,
+    )
     storage.repair_unknown_device_authors()
 
     remote_devices: dict[str, dict[str, Any]] = {}
@@ -718,6 +727,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             end_date=end_date,
             device=device,
         )
+
+    @app.post("/api/v1/reading-stats/mark-read", dependencies=[Depends(verify_token)])
+    def mark_book_read_override(payload: ReadOverrideRequest) -> dict[str, Any]:
+        try:
+            res = storage.set_read_override(title=payload.title, is_read=payload.is_read)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "ok", **res}
+
+    @app.get("/api/v1/device/read-alerts", dependencies=[Depends(verify_token)])
+    def list_device_read_alerts(device: str | None = Query(default=None)) -> dict[str, Any]:
+        items = storage.find_read_books_on_device(device=device)
+        return {"count": len(items), "books": items}
 
     @app.get("/api/v1/errors", dependencies=[Depends(verify_token)])
     def list_errors(limit: int = Query(default=100, ge=1, le=300)) -> dict[str, Any]:
