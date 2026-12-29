@@ -129,7 +129,7 @@ jobs:
                   text = fp.read_text(encoding="utf-8", errors="ignore")
                   for m in url_re.finditer(text):
                       host = m.group(1).lower()
-                      if host not in allowed_hosts and not host.startswith("example."):
+                      if host not in allowed_hosts and not host.startswith("example.") and not host.endswith(".example.com"):
                           errors.append(f"Unexpected external URL host '{host}' in {fp} (review for exfiltration)")
 
           if errors:

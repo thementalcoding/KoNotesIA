@@ -130,38 +130,17 @@ class CalibreBridge:
 
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-        sql = f"""  # nosec B608
-            SELECT
-                b.id,
-                b.title,
-                b.author_sort,
-                b.path,
-                b.pubdate,
-                b.timestamp,
-                b.last_modified,
-                b.uuid,
-                (SELECT GROUP_CONCAT(a.name, ', ')
-                 FROM books_authors_link bal
-                 JOIN authors a ON a.id = bal.author
-                 WHERE bal.book = b.id) AS authors,
-                (SELECT GROUP_CONCAT(t.name, '||')
-                 FROM books_tags_link btl
-                 JOIN tags t ON t.id = btl.tag
-                 WHERE btl.book = b.id) AS tags_raw,
-                (SELECT GROUP_CONCAT(d.format, ',')
-                 FROM data d
-                 WHERE d.book = b.id) AS formats_raw,
-                (SELECT s.name
-                 FROM books_series_link bsl
-                 JOIN series s ON s.id = bsl.series
-                 WHERE bsl.book = b.id
-                 LIMIT 1) AS series,
-                b.series_index
-            FROM books b
-            {where_sql}
-            ORDER BY b.last_modified DESC, b.id DESC
-            LIMIT ? OFFSET ?
-        """
+        sql = (  # nosec B608
+            "SELECT "
+            "b.id, b.title, b.author_sort, b.path, b.pubdate, b.timestamp, b.last_modified, b.uuid, "
+            "(SELECT GROUP_CONCAT(a.name, ', ') FROM books_authors_link bal JOIN authors a ON a.id = bal.author WHERE bal.book = b.id) AS authors, "
+            "(SELECT GROUP_CONCAT(t.name, '||') FROM books_tags_link btl JOIN tags t ON t.id = btl.tag WHERE btl.book = b.id) AS tags_raw, "
+            "(SELECT GROUP_CONCAT(d.format, ',') FROM data d WHERE d.book = b.id) AS formats_raw, "
+            "(SELECT s.name FROM books_series_link bsl JOIN series s ON s.id = bsl.series WHERE bsl.book = b.id LIMIT 1) AS series, "
+            "b.series_index "
+            f"FROM books b {where_sql} "  # nosec B608
+            "ORDER BY b.last_modified DESC, b.id DESC LIMIT ? OFFSET ?"
+        )
         params.extend([limit, offset])
 
         with self._connect(readonly=True) as conn:

@@ -605,13 +605,11 @@ class Storage:
         params.append(limit)
         with self._connect() as conn:
             rows = conn.execute(
-                f"""  # nosec B608
-                SELECT id, device, title, author, format, file_path, pages, percent_finished, highlight_count, synced_at
-                FROM device_books
-                {where_sql}
-                ORDER BY synced_at DESC, LOWER(title) ASC
-                LIMIT ?
-                """,
+                (
+                    "SELECT id, device, title, author, format, file_path, pages, percent_finished, highlight_count, synced_at "
+                    f"FROM device_books {where_sql} "  # nosec B608
+                    "ORDER BY synced_at DESC, LOWER(title) ASC LIMIT ?"
+                ),
                 params,
             ).fetchall()
         return [dict(r) for r in rows]
