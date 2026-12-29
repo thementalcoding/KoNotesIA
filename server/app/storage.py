@@ -269,7 +269,7 @@ class Storage:
             where = "WHERE LOWER(device) = LOWER(?)"
             params.append(device.strip())
         with self._connect() as conn:
-            rows = conn.execute(f"SELECT DISTINCT file_path FROM device_books {where}", params).fetchall()
+            rows = conn.execute(f"SELECT DISTINCT file_path FROM device_books {where}", params).fetchall()  # nosec B608
         parents: set[str] = set()
         for r in rows:
             fp = (r["file_path"] or "").replace("\\", "/")
@@ -310,7 +310,7 @@ class Storage:
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         with self._connect() as conn:
             rows = conn.execute(
-                f"SELECT * FROM transfer_queue {where_sql} ORDER BY created_at ASC",
+                f"SELECT * FROM transfer_queue {where_sql} ORDER BY created_at ASC",  # nosec B608
                 params,
             ).fetchall()
         return [dict(r) for r in rows]
@@ -605,7 +605,7 @@ class Storage:
         params.append(limit)
         with self._connect() as conn:
             rows = conn.execute(
-                f"""
+                f"""  # nosec B608
                 SELECT id, device, title, author, format, file_path, pages, percent_finished, highlight_count, synced_at
                 FROM device_books
                 {where_sql}

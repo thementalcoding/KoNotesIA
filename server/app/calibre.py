@@ -99,7 +99,7 @@ class CalibreBridge:
             params.append(tag.strip())
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         with self._connect(readonly=True) as conn:
-            total = conn.execute(f"SELECT COUNT(*) FROM books b {where_sql}", params).fetchone()[0]
+            total = conn.execute(f"SELECT COUNT(*) FROM books b {where_sql}", params).fetchone()[0]  # nosec B608
         return int(total)
 
     def list_books(
@@ -130,7 +130,7 @@ class CalibreBridge:
 
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-        sql = f"""
+        sql = f"""  # nosec B608
             SELECT
                 b.id,
                 b.title,

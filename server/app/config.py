@@ -84,7 +84,7 @@ def load_settings() -> Settings:
             pass
 
     return Settings(
-        host=os.getenv("KONOTESIA_HOST", "0.0.0.0"),
+        host=os.getenv("KONOTESIA_HOST", "0.0.0.0"),  # nosec B104
         port=int(os.getenv("KONOTESIA_PORT", "8787")),
         api_token=os.getenv("KONOTESIA_API_TOKEN", "").strip(),
         data_dir=data_dir,

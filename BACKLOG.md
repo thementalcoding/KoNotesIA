@@ -59,6 +59,10 @@ Resumen de funcionalidades completadas y próximos pasos para continuar el desar
 ## Próximos pasos (v0.0.2+)
 
 ### Corto plazo
+- [ ] **Sincronización automática de Reading Statistics de KOReader (`statistics.sqlite3`) → Dashboard y MCP**:
+  - Sincronizar automáticamente desde el Kindle (`plugin/konotesia.koplugin`) las sesiones de lectura de `statistics.sqlite3` (`book` + `page_stat_data`).
+  - Nueva vista en el Dashboard con **Reading Progress** (libros leídos/terminados por año y mes con fechas reales), **Time Range** (tiempo y páginas leídas por rango de fechas) y **Calendar View** (calendario visual de días leídos y rachas, equivalente al de KOReader).
+  - Exponer herramientas MCP para que los agentes (Hermes, etc.) puedan consultar libros leídos por año/rango y estadísticas de lectura, y exportar `fecha_inicio`/`fecha_fin` a las fichas de Obsidian.
 - [ ] **Acceso remoto fuera de casa con Tailscale Funnel**: activar `tailscale funnel --bg 8787` en el servidor y configurar la URL HTTPS + `KONOTESIA_API_TOKEN` en el plugin para que el Kindle sincronice solo desde cualquier Wi‑Fi externa (sin instalar Tailscale en el Kindle ni depender de compartir datos del móvil).
 - [ ] **Probar integración MCP con OpenClaw** (actualmente validada en uso diario con Hermes) y documentar cualquier ajuste específico.
 - [ ] **Botón de subida directa en el Dashboard**: añadir selector de archivo PDF/EPUB en el Dashboard conectado a `POST /api/v1/device/upload` para enviar documentos sueltos al Kindle sin pasar por Calibre.
