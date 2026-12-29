@@ -6,9 +6,9 @@
 
 ## Features
 
-### 1. KOReader Plugin (`plugin/konotesia.koplugin` — v0.0.1)
+### 1. KOReader Plugin (`plugin/konotesia.koplugin` — v0.0.2)
 - Syncs highlights and notes from the currently open book (including unsaved in-memory highlights) or your entire reading history (`Sync current book highlights`, `Sync all highlights in history`).
-- Uploads your e-reader's **complete book catalog** (`Sync device library catalog`) so your AI assistant and Dashboard know what is on your device.
+- Uploads your e-reader's **complete book catalog** (`Sync device library catalog`) and **KOReader Reading Statistics** (`Sync reading statistics (Calendar)` from `statistics.sqlite3`, also synced automatically on book close and remotely via AI).
 - **Automated download, safe folder moves, and protected deletion** (`Download queued books`): downloads books queued from Calibre or direct upload into your chosen **target subfolder**, moves books between folders while preserving `.sdr` sidecars and `ReadHistory`, deletes empty folders safely, and supports interactive checkbox deletion on the e-reader (only for books backed up in Calibre, never touching Calibre or your highlights), **automatically refreshing the KOReader UI**.
 - **Remote AI Mode with timer (`Remote AI mode (timer)`)**: enable for 5, 10, 30, 60 min or 2 hours to execute AI-triggered actions within ~5 s using outbound polling (works behind the Kindle firewall and remotely over Tailscale Funnel); automatically disables Wi‑Fi when the timer expires to save battery.
 - **Direct Wi‑Fi OTA updates from GitHub Releases (`Check for plugin update (Wi‑Fi)`)**: checks `thementalcoding/KoNotesIA` GitHub Releases first (with automatic fallback to your local KoNotesIA server), verifies **CRC-32** and ZIP integrity, updates `.lua` files while preserving `.env`, deletes the temporary `.zip`, and prompts to restart KOReader.
@@ -21,6 +21,7 @@
 - **Calibre & Kindle Library** paginated view (50 books/page) with search, tag/category filter, **`✓ On Kindle`** detection, format selector modal (`EPUB`, `PDF`, `AZW3`…) + **target folder**, and **`Remove from Kindle`**.
 - **Kindle & Queue** tab with live device activity, pending queue, **folder management**, and paginated device catalog.
 - **Highlights** grouped by book with expandable cards and global full-text search.
+- **Statistics & Calendar** tab with **Reading Progress**, **Time Range** filters (year / custom dates), interactive monthly **Calendar View** (daily reading minutes, books read per day, and streaks), and one-click remote Kindle sync.
 - **MCP & OPDS** panel with connected AI clients and ready-to-copy config snippets.
 - **Errors / Logs** tab with live server and Kindle plugin error reporting.
 
@@ -30,9 +31,9 @@
 - Native **OPDS 1.2** catalog at `/opds` compatible with KOReader.
 - Automatic Markdown export with YAML frontmatter for **Obsidian** and deduplicated SQLite storage.
 
-### 4. MCP Server (`/mcp/` and `stdio` — 21 tools)
+### 4. MCP Server (`/mcp/` and `stdio` — 22 tools)
 Tools exposed for AI agents:
-- **Kindle**: `list_device_books`, `list_device_folders`, `compare_calibre_vs_device`, `queue_book_for_device`, `queue_move_book_on_device`, `queue_delete_book_from_device` *(Calibre-verified + interactive Kindle checkbox menu)*, `queue_delete_empty_folder`, `trigger_device_sync` (`download` | `catalog` | `highlights` | `all`), `list_pending_transfers`, `get_device_status`, `get_server_errors`.
+- **Kindle**: `list_device_books`, `list_device_folders`, `compare_calibre_vs_device`, `queue_book_for_device`, `queue_move_book_on_device`, `queue_delete_book_from_device` *(Calibre-verified + interactive Kindle checkbox menu)*, `queue_delete_empty_folder`, `trigger_device_sync` (`download` | `catalog` | `highlights` | `stats` | `all`), `list_pending_transfers`, `get_device_status`, `get_server_errors`, `get_reading_stats` *(Reading Progress, Time Range & Calendar View by year/month/date range)*.
 - **Calibre**: `calibre_status`, `calibre_list_books`, `calibre_get_book`, `calibre_list_tags`, `calibre_set_book_tags`.
 - **Highlights & Obsidian**: `list_books`, `get_book_highlights`, `search_highlights`, `get_recent_highlights`, `export_book_markdown`.
 
