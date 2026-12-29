@@ -137,7 +137,33 @@ class RemoteRegisterRequest(BaseModel):
 
 class TriggerDeviceRequest(BaseModel):
     device: str = "Kindle"
-    action: str = Field(default="download", pattern="^(download|catalog|highlights|all)$")
+    action: str = Field(default="download", pattern="^(download|catalog|highlights|stats|all)$")
+
+
+class ReadingStatBookItem(BaseModel):
+    koreader_book_id: int
+    title: str = ""
+    author: str = "Unknown Author"
+    pages: int = 0
+    total_read_time: int = 0
+    total_read_pages: int = 0
+    last_open: int = 0
+    md5: str = ""
+
+
+class ReadingStatDayItem(BaseModel):
+    koreader_book_id: int
+    read_date: str
+    duration_sec: int = 0
+    pages_read: int = 0
+    first_ts: int = 0
+    last_ts: int = 0
+
+
+class ReadingStatsSyncRequest(BaseModel):
+    device: str = "Kindle"
+    books: list[ReadingStatBookItem] = Field(default_factory=list)
+    daily_rows: list[ReadingStatDayItem] = Field(default_factory=list)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -169,7 +195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Outbound polling mode (port == 0): Kindle polls /api/v1/device/queue every few seconds while timer is active
         if not entry.get("port"):
             queued_item = None
-            if action in ("catalog", "highlights", "all"):
+            if action in ("catalog", "highlights", "stats", "all"):
                 queued_item = storage.enqueue_sync(device=entry["device"], action=f"sync_{action}")
             return {
                 "ok": True,
@@ -233,7 +259,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="KoNotesIA Server",
         description="Self-hosted KOReader highlight & catalog hub with Obsidian export, Calibre bridge, OPDS, and MCP server.",
-        version="0.0.1",
+        version="0.0.2",
         lifespan=lifespan,
     )
     app.state.storage = storage
@@ -362,7 +388,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "service": "konotesia",
-            "version": "0.0.1",
+            "version": "0.0.2",
             "auth_required": bool(cfg.api_token),
             "mcp_enabled": cfg.mcp_enabled,
             "mcp_activity": {
@@ -668,6 +694,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Transfer item not found")
         return {"status": "ok", "transfer": item}
 
+    @app.post("/api/v1/reading-stats/sync", dependencies=[Depends(verify_token)])
+    def sync_reading_stats(payload: ReadingStatsSyncRequest) -> dict[str, Any]:
+        result = storage.sync_reading_stats(
+            device=payload.device,
+            books=[b.model_dump() for b in payload.books],
+            daily_rows=[d.model_dump() for d in payload.daily_rows],
+        )
+        _touch_device(payload.device, "reading_stats_sync", f"{result['books_synced']} books, {result['daily_entries_synced']} days")
+        return {"status": "ok", **result}
+
+    @app.get("/api/v1/reading-stats/summary", dependencies=[Depends(verify_token)])
+    def get_reading_stats_summary(
+        year: int | None = Query(default=None),
+        month: str | None = Query(default=None),
+        start_date: str | None = Query(default=None),
+        end_date: str | None = Query(default=None),
+        device: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        return storage.get_reading_stats(
+            year=year,
+            month=month,
+            start_date=start_date,
+            end_date=end_date,
+            device=device,
+        )
+
     @app.get("/api/v1/errors", dependencies=[Depends(verify_token)])
     def list_errors(limit: int = Query(default=100, ge=1, le=300)) -> dict[str, Any]:
         errors = storage.list_errors(limit=limit)
@@ -715,7 +767,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         main_text = (plugin_dir / "main.lua").read_text(encoding="utf-8")
         m = re.search(r'PLUGIN_VERSION\s*=\s*"([^"]+)"', main_text)
-        version = m.group(1) if m else "0.0.1"
+        version = m.group(1) if m else "0.0.2"
 
         buf = io.BytesIO()
         included: list[str] = []
@@ -750,7 +802,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         now = time.time()
         if not force and _gh_update_cache["data"] is not None and (now - _gh_update_cache["ts"]) < 300:
             return _gh_update_cache["data"]
-        current = "0.0.1"
+        current = "0.0.2"
         url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
         try:
             resp = httpx.get(

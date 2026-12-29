@@ -33,7 +33,7 @@ local function doRequest(method, url, token, body_table, sink_file_path, _redire
 
     local headers = {
         ["Accept"] = sink_file_path and "*/*" or "application/vnd.github+json, application/json",
-        ["User-Agent"] = "KoNotesIA-KOReader/0.0.1",
+        ["User-Agent"] = "KoNotesIA-KOReader/0.0.2",
     }
 
     if token and token ~= "" then
@@ -146,6 +146,14 @@ function Client.syncDeviceCatalog(server_url, token, payload)
         return false, "Server URL is not configured"
     end
     return doRequest("POST", base .. "/api/v1/device/catalog", token, payload)
+end
+
+function Client.syncReadingStats(server_url, token, payload)
+    local base = normalizeUrl(server_url)
+    if base == "" then
+        return false, "Server URL is not configured"
+    end
+    return doRequest("POST", base .. "/api/v1/reading-stats/sync", token, payload)
 end
 
 function Client.getPendingTransfers(server_url, token, device_name)

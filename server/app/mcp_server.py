@@ -261,7 +261,7 @@ def create_mcp_server(
 
     @mcp.tool()
     def trigger_device_sync(action: str = "download", device: str = "Kindle") -> str:
-        """Trigger the Kindle to immediately execute an action ('download', 'catalog', 'highlights', or 'all') when Remote AI mode is enabled on the device."""
+        """Trigger the Kindle to immediately execute an action ('download', 'catalog', 'highlights', 'stats', or 'all') when Remote AI mode is enabled on the device."""
         if trigger_device is None:
             return json.dumps({"ok": False, "error": "Remote trigger is only available in HTTP server mode."}, ensure_ascii=False)
         res = trigger_device(device, action)
@@ -375,6 +375,24 @@ def create_mcp_server(
             src = source.strip().lower()
             items = [e for e in items if str(e.get("source", "")).lower() == src]
         return json.dumps({"count": len(items), "errors": items}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def get_reading_stats(
+        year: int | None = None,
+        month: str = "",
+        start_date: str = "",
+        end_date: str = "",
+        device: str = "",
+    ) -> str:
+        """Read KOReader Reading Statistics (Reading Progress, Time Range, and Calendar View) synced from the Kindle. Filter optionally by year (e.g. 2026), month ('YYYY-MM'), or start_date/end_date ('YYYY-MM-DD')."""
+        data = storage.get_reading_stats(
+            year=year,
+            month=month or None,
+            start_date=start_date or None,
+            end_date=end_date or None,
+            device=device or None,
+        )
+        return json.dumps(data, ensure_ascii=False, indent=2)
 
     return mcp
 

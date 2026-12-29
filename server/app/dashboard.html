@@ -141,7 +141,7 @@
 </head>
 <body>
   <header>
-    <h1>KoNotesIA <span class="badge" id="versionBadge">v0.0.1</span> <a id="ghUpdateBadge" class="badge" href="https://github.com/thementalcoding/KoNotesIA/releases/latest" target="_blank" rel="noopener" style="text-decoration:none;cursor:pointer;" title="Comprobar actualizaciones en GitHub">GitHub: ...</a></h1>
+    <h1>KoNotesIA <span class="badge" id="versionBadge">v0.0.2</span> <a id="ghUpdateBadge" class="badge" href="https://github.com/thementalcoding/KoNotesIA/releases/latest" target="_blank" rel="noopener" style="text-decoration:none;cursor:pointer;" title="Comprobar actualizaciones en GitHub">GitHub: ...</a></h1>
     <div class="row">
       <span class="badge" id="kindleBadge">Kindle: esperando...</span>
       <span class="badge" id="calibreBadge">Calibre: comprobando...</span>
@@ -165,6 +165,7 @@
       <button class="tab" onclick="openTab('calibre', this)">Biblioteca Calibre y Kindle</button>
       <button class="tab" onclick="openTab('device', this)">Kindle &amp; Cola</button>
       <button class="tab" onclick="openTab('highlights', this)">Subrayados</button>
+      <button class="tab" onclick="openTab('stats', this); loadReadingStats();">Estadísticas &amp; Calendario</button>
       <button class="tab" onclick="openTab('connect', this)">MCP &amp; OPDS</button>
       <button class="tab" id="errorsTabBtn" onclick="openTab('errors', this)">Errores / Logs</button>
     </div>
@@ -291,6 +292,79 @@
       <div id="highlightsList" style="margin-top:12px;"></div>
     </section>
 
+    <section id="tab-stats" class="panel card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h2 style="margin:0;">Estadísticas de lectura (KOReader)</h2>
+          <p style="color:var(--muted);margin:4px 0 0;">Reading Progress, Time Range y Calendar View sincronizados desde <code>statistics.sqlite3</code> del Kindle.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="secondary" onclick="loadReadingStats()">Actualizar</button>
+          <button onclick="triggerStatsSync()">Sincronizar Kindle (Remoto)</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:14px;">
+        <div>
+          <label for="statsYear" style="margin:0 0 4px;">Año</label>
+          <select id="statsYear" onchange="onStatsYearChange()" style="width:auto;min-width:110px;">
+            <option value="">Todos</option>
+          </select>
+        </div>
+        <div>
+          <label for="statsStart" style="margin:0 0 4px;">Desde</label>
+          <input type="date" id="statsStart" onchange="loadReadingStats()" style="width:auto;" />
+        </div>
+        <div>
+          <label for="statsEnd" style="margin:0 0 4px;">Hasta</label>
+          <input type="date" id="statsEnd" onchange="loadReadingStats()" style="width:auto;" />
+        </div>
+        <button class="secondary" onclick="clearStatsDates()">Limpiar rango</button>
+        <div id="statsSyncMeta" style="font-size:0.82rem;color:var(--muted);margin-left:auto;"></div>
+      </div>
+
+      <div class="grid" style="margin-top:14px;">
+        <div class="card"><div class="stat-label">Tiempo leído</div><div class="stat-value" id="rsTime">—</div></div>
+        <div class="card"><div class="stat-label">Días activos</div><div class="stat-value" id="rsDays">—</div></div>
+        <div class="card"><div class="stat-label">Media / día activo</div><div class="stat-value" id="rsAvg">—</div></div>
+        <div class="card"><div class="stat-label">Páginas leídas</div><div class="stat-value" id="rsPages">—</div></div>
+        <div class="card"><div class="stat-label">Terminados / Leídos</div><div class="stat-value" id="rsBooks">—</div></div>
+        <div class="card"><div class="stat-label">Mejor racha</div><div class="stat-value" id="rsStreak">—</div></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;flex-wrap:wrap;gap:8px;">
+        <h3 style="margin:0;">Calendar View</h3>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button class="secondary" onclick="shiftCalendarMonth(-1)">‹ Anterior</button>
+          <strong id="calMonthLabel" style="min-width:140px;text-align:center;">—</strong>
+          <button class="secondary" onclick="shiftCalendarMonth(1)">Siguiente ›</button>
+        </div>
+      </div>
+      <div id="calGrid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px;"></div>
+      <div id="calDayDetail" style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid var(--border);font-size:0.88rem;color:var(--muted);">
+        Haz clic en cualquier día con actividad en el calendario para ver los libros y minutos leídos.
+      </div>
+
+      <h3 style="margin-top:20px;">Reading Progress (libros en el rango)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Libro</th>
+              <th>Progreso</th>
+              <th>Tiempo</th>
+              <th>Páginas</th>
+              <th>Días</th>
+              <th>Fechas</th>
+            </tr>
+          </thead>
+          <tbody id="rsBooksBody">
+            <tr><td colspan="6" style="color:var(--muted);">Sin datos de estadísticas sincronizados todavía. Usa «Sync reading statistics (Calendar)» en KOReader.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section id="tab-connect" class="panel card">
       <h2>Estado de conexión IA (MCP)</h2>
       <div id="mcpStatusBox" style="padding:12px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);margin-bottom:16px;">
@@ -316,6 +390,7 @@
         <li><code>calibre_set_book_tags</code> — Organiza tus libros de Calibre por categorías con la IA.</li>
         <li><code>queue_book_for_device</code> — Envía libros de Calibre a la cola de descarga automática de tu Kindle.</li>
         <li><code>list_books</code>, <code>get_book_highlights</code>, <code>search_highlights</code>, <code>export_book_markdown</code> — Consulta subrayados y exporta a Obsidian.</li>
+        <li><code>get_reading_stats</code> — Consulta Reading Progress, Time Range y Calendar View por año, mes o rango de fechas.</li>
       </ul>
     </section>
 
@@ -427,7 +502,7 @@
     async function loadAll() {
       const res = await fetch('/health');
       const h = await res.json();
-      document.getElementById('versionBadge').textContent = 'v' + (h.version || '0.0.1');
+      document.getElementById('versionBadge').textContent = 'v' + (h.version || '0.0.2');
       checkGithubUpdate();
       document.getElementById('statBooks').textContent = h.books ?? 0;
       document.getElementById('statHighlights').textContent = h.highlights ?? 0;
@@ -949,6 +1024,172 @@
 
     function escapeHtml(str) {
       return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    let _rsData = null;
+    let _calYear = new Date().getFullYear();
+    let _calMonth = new Date().getMonth();
+
+    function fmtDuration(sec) {
+      sec = Number(sec || 0);
+      const h = Math.floor(sec / 3600);
+      const m = Math.round((sec % 3600) / 60);
+      return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    }
+
+    function onStatsYearChange() {
+      const yr = document.getElementById('statsYear').value;
+      if (yr) _calYear = parseInt(yr, 10);
+      loadReadingStats();
+    }
+
+    function clearStatsDates() {
+      document.getElementById('statsStart').value = '';
+      document.getElementById('statsEnd').value = '';
+      loadReadingStats();
+    }
+
+    function shiftCalendarMonth(delta) {
+      _calMonth += delta;
+      if (_calMonth < 0) { _calMonth = 11; _calYear -= 1; }
+      if (_calMonth > 11) { _calMonth = 0; _calYear += 1; }
+      renderCalendarView();
+    }
+
+    function renderCalendarView() {
+      const grid = document.getElementById('calGrid');
+      const label = document.getElementById('calMonthLabel');
+      if (!grid || !label) return;
+      const monthNames = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+      label.textContent = `${monthNames[_calMonth]} ${_calYear}`;
+
+      const byDate = {};
+      ((_rsData && _rsData.calendar) || []).forEach(d => { byDate[d.date] = d; });
+
+      const headers = ['L','M','X','J','V','S','D'];
+      let html = headers.map(h => `<div style="text-align:center;font-size:0.78rem;color:var(--muted);font-weight:600;padding:4px 0;">${h}</div>`).join('');
+
+      const first = new Date(_calYear, _calMonth, 1);
+      const startPad = (first.getDay() + 6) % 7;
+      const daysInMonth = new Date(_calYear, _calMonth + 1, 0).getDate();
+
+      for (let i = 0; i < startPad; i++) html += `<div></div>`;
+      for (let day = 1; day <= daysInMonth; day++) {
+        const iso = `${_calYear}-${String(_calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const info = byDate[iso];
+        let bg = 'rgba(255,255,255,0.03)';
+        let bd = 'var(--border)';
+        let sub = '';
+        if (info && info.duration_sec > 0) {
+          const mins = Math.round(info.duration_sec / 60);
+          const alpha = mins >= 45 ? 0.55 : (mins >= 20 ? 0.35 : 0.20);
+          bg = `rgba(34, 197, 94, ${alpha})`;
+          bd = 'rgba(34, 197, 94, 0.7)';
+          sub = `<div style="font-size:0.72rem;color:#dcfce7;font-weight:600;">${mins}m</div>`;
+        }
+        html += `<div onclick="showCalDayDetail('${iso}')" style="cursor:pointer;min-height:46px;padding:5px 6px;border-radius:8px;background:${bg};border:1px solid ${bd};display:flex;flex-direction:column;justify-content:space-between;">`
+          + `<div style="font-size:0.78rem;color:var(--text);">${day}</div>${sub}</div>`;
+      }
+      grid.innerHTML = html;
+    }
+
+    function showCalDayDetail(iso) {
+      const box = document.getElementById('calDayDetail');
+      if (!box) return;
+      const entry = ((_rsData && _rsData.calendar) || []).find(d => d.date === iso);
+      if (!entry) {
+        box.innerHTML = `<strong>${escapeHtml(iso)}</strong>: sin actividad de lectura registrada.`;
+        return;
+      }
+      const items = (entry.books || []).map(b =>
+        `<li><strong>${escapeHtml(b.title)}</strong> (${escapeHtml(b.author)}) — ${fmtDuration(b.duration_sec)} · ${b.pages_read} págs</li>`
+      ).join('');
+      box.innerHTML = `<div><strong>${escapeHtml(iso)}</strong> · Total: <strong>${fmtDuration(entry.duration_sec)}</strong> · ${entry.pages_read} páginas</div>`
+        + (items ? `<ul style="margin:6px 0 0 18px;padding:0;">${items}</ul>` : '');
+    }
+
+    async function loadReadingStats() {
+      const yrSel = document.getElementById('statsYear');
+      const startEl = document.getElementById('statsStart');
+      const endEl = document.getElementById('statsEnd');
+      const qs = new URLSearchParams();
+      if (yrSel && yrSel.value) qs.set('year', yrSel.value);
+      if (startEl && startEl.value) qs.set('start_date', startEl.value);
+      if (endEl && endEl.value) qs.set('end_date', endEl.value);
+
+      try {
+        const res = await fetch('/api/v1/reading-stats/summary' + (qs.toString() ? '?' + qs.toString() : ''), { headers: authHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        _rsData = data;
+
+        if (yrSel && Array.isArray(data.available_years)) {
+          const prev = yrSel.value;
+          const opts = ['<option value="">Todos</option>'].concat(
+            data.available_years.map(y => `<option value="${y}">${y}</option>`)
+          );
+          yrSel.innerHTML = opts.join('');
+          if (prev && data.available_years.includes(parseInt(prev, 10))) yrSel.value = prev;
+        }
+
+        const s = data.summary || {};
+        document.getElementById('rsTime').textContent = fmtDuration(s.total_duration_sec || 0);
+        document.getElementById('rsDays').textContent = s.active_days ?? 0;
+        document.getElementById('rsAvg').textContent = (s.avg_min_per_active_day ?? 0) + 'm';
+        document.getElementById('rsPages').textContent = s.total_pages_read ?? 0;
+        document.getElementById('rsBooks').textContent = `${s.books_finished_count ?? 0} / ${s.books_read_count ?? 0}`;
+        document.getElementById('rsStreak').textContent = `${s.best_streak_days ?? 0}d`;
+        document.getElementById('statsSyncMeta').textContent = data.last_synced_at
+          ? `Última sincronización: ${data.last_synced_at.replace('T', ' ').slice(0, 19)} UTC`
+          : 'Aún sin sincronizar desde el Kindle';
+
+        if (data.calendar && data.calendar.length > 0) {
+          const latest = data.calendar[data.calendar.length - 1].date;
+          const curPrefix = `${_calYear}-${String(_calMonth + 1).padStart(2, '0')}`;
+          if (!data.calendar.some(d => d.date.startsWith(curPrefix))) {
+            _calYear = parseInt(latest.slice(0, 4), 10);
+            _calMonth = parseInt(latest.slice(5, 7), 10) - 1;
+          }
+        }
+        renderCalendarView();
+
+        const tbody = document.getElementById('rsBooksBody');
+        const books = data.books || [];
+        if (!books.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);">Sin datos de lectura en este rango.</td></tr>';
+        } else {
+          tbody.innerHTML = books.map(b => {
+            const pct = Number(b.percent_finished || 0);
+            const badge = b.finished ? '<span class="badge ok">Terminado</span>' : `<span class="badge">${pct}%</span>`;
+            return `<tr>
+              <td><strong>${escapeHtml(b.title)}</strong><div style="font-size:0.8rem;color:var(--muted);">${escapeHtml(b.author)}</div></td>
+              <td>${badge}</td>
+              <td>${fmtDuration(b.range_duration_sec)}</td>
+              <td>${b.range_pages_read}${b.pages ? ' / ' + b.pages : ''}</td>
+              <td>${b.active_days}</td>
+              <td style="font-size:0.82rem;color:var(--muted);">${escapeHtml(b.first_date || '')} → ${escapeHtml(b.last_date || '')}</td>
+            </tr>`;
+          }).join('');
+        }
+      } catch (err) {
+        console.warn('loadReadingStats error', err);
+      }
+    }
+
+    async function triggerStatsSync() {
+      try {
+        const res = await fetch('/api/v1/device/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ device: 'Kindle', action: 'stats' }),
+        });
+        const data = await res.json();
+        alert(data.ok
+          ? 'Sincronización de estadísticas encolada para el Kindle (se ejecutará en ≤5 s si el Modo Remoto IA está activo).'
+          : ('No se pudo disparar en remoto: ' + (data.error || 'Error')));
+      } catch (err) {
+        alert('Error: ' + err);
+      }
     }
 
     loadAll();

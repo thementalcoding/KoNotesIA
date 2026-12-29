@@ -212,3 +212,53 @@ def test_device_catalog_and_mcp_server(tmp_path: Path) -> None:
     storage = Storage(db_path=tmp_path / "data" / "konotesia.db")
     mcp = create_mcp_server(storage)
     assert mcp.name == "KoNotesIA"
+
+
+def test_reading_stats_sync_and_summary(tmp_path: Path) -> None:
+    app = create_app(_make_settings(tmp_path))
+    client = TestClient(app)
+
+    sync_res = client.post(
+        "/api/v1/reading-stats/sync",
+        json={
+            "device": "Kindle",
+            "books": [
+                {
+                    "koreader_book_id": 10,
+                    "title": "Las cajitas del exito",
+                    "author": "Aritz Urresti",
+                    "pages": 200,
+                    "total_read_time": 5400,
+                    "total_read_pages": 195,
+                    "last_open": 1773000000,
+                }
+            ],
+            "daily_rows": [
+                {
+                    "koreader_book_id": 10,
+                    "read_date": "2026-03-01",
+                    "duration_sec": 2400,
+                    "pages_read": 95,
+                },
+                {
+                    "koreader_book_id": 10,
+                    "read_date": "2026-03-02",
+                    "duration_sec": 3000,
+                    "pages_read": 100,
+                },
+            ],
+        },
+    )
+    assert sync_res.status_code == 200
+    body = sync_res.json()
+    assert body["books_synced"] == 1
+    assert body["daily_entries_synced"] == 2
+
+    summary = client.get("/api/v1/reading-stats/summary", params={"year": 2026}).json()
+    assert summary["available_years"] == [2026]
+    assert summary["summary"]["active_days"] == 2
+    assert summary["summary"]["best_streak_days"] == 2
+    assert summary["summary"]["books_finished_count"] == 1
+    assert len(summary["calendar"]) == 2
+    assert summary["books"][0]["title"] == "Las cajitas del exito"
+    assert summary["books"][0]["finished"] is True

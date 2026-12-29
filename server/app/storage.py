@@ -138,11 +138,40 @@ class Storage:
                     details TEXT NOT NULL DEFAULT ''
                 );
 
+                CREATE TABLE IF NOT EXISTS reading_stat_books (
+                    id TEXT PRIMARY KEY,
+                    device TEXT NOT NULL,
+                    koreader_book_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL,
+                    pages INTEGER DEFAULT 0,
+                    total_read_time INTEGER DEFAULT 0,
+                    total_read_pages INTEGER DEFAULT 0,
+                    last_open INTEGER DEFAULT 0,
+                    md5 TEXT DEFAULT '',
+                    synced_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS reading_stat_days (
+                    device TEXT NOT NULL,
+                    book_id TEXT NOT NULL,
+                    read_date TEXT NOT NULL,
+                    duration_sec INTEGER NOT NULL DEFAULT 0,
+                    pages_read INTEGER NOT NULL DEFAULT 0,
+                    first_ts INTEGER DEFAULT 0,
+                    last_ts INTEGER DEFAULT 0,
+                    synced_at TEXT NOT NULL,
+                    PRIMARY KEY (device, book_id, read_date),
+                    FOREIGN KEY (book_id) REFERENCES reading_stat_books(id) ON DELETE CASCADE
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_highlights_book_id ON highlights(book_id);
                 CREATE INDEX IF NOT EXISTS idx_highlights_datetime ON highlights(datetime);
                 CREATE INDEX IF NOT EXISTS idx_device_books_device ON device_books(device);
                 CREATE INDEX IF NOT EXISTS idx_transfer_queue_status ON transfer_queue(device, status);
                 CREATE INDEX IF NOT EXISTS idx_error_logs_created ON error_logs(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_reading_stat_days_date ON reading_stat_days(read_date);
+                CREATE INDEX IF NOT EXISTS idx_reading_stat_days_book ON reading_stat_days(book_id);
                 """
             )
             # Lightweight schema migration for existing DBs
@@ -887,4 +916,300 @@ class Storage:
             "title": book["title"],
             "path": str(target_path) if target_path else None,
             "markdown": markdown,
+        }
+
+    # --- KOReader Reading Statistics (Reading Progress, Time Range, Calendar View) ---
+
+    def sync_reading_stats(
+        self,
+        device: str,
+        books: list[dict[str, Any]],
+        daily_rows: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        now = _utc_now_iso()
+        dev = (device or "KOReader").strip() or "KOReader"
+        books_upserted = 0
+        days_upserted = 0
+        id_map: dict[int, str] = {}
+
+        with self._connect() as conn:
+            for b in books:
+                ko_id = int(b.get("koreader_book_id") or b.get("id") or 0)
+                if ko_id <= 0:
+                    continue
+                md5 = str(b.get("md5") or "").strip()
+                raw_title = str(b.get("title") or "").strip() or f"Book #{ko_id}"
+                raw_author = str(b.get("author") or b.get("authors") or "").strip()
+                if raw_author.upper() in ("", "N/A", "NONE", "UNKNOWN"):
+                    raw_author = "Unknown Author"
+                clean_title, clean_author = _parse_title_and_author(raw_title, raw_author)
+                stat_book_id = f"{dev.lower()}:{ko_id}"
+                id_map[ko_id] = stat_book_id
+                conn.execute(
+                    """
+                    INSERT INTO reading_stat_books (
+                        id, device, koreader_book_id, title, author,
+                        pages, total_read_time, total_read_pages, last_open, md5, synced_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        title = excluded.title,
+                        author = excluded.author,
+                        pages = excluded.pages,
+                        total_read_time = excluded.total_read_time,
+                        total_read_pages = excluded.total_read_pages,
+                        last_open = excluded.last_open,
+                        md5 = excluded.md5,
+                        synced_at = excluded.synced_at
+                    """,
+                    (
+                        stat_book_id,
+                        dev,
+                        ko_id,
+                        clean_title,
+                        clean_author,
+                        int(b.get("pages") or 0),
+                        int(b.get("total_read_time") or 0),
+                        int(b.get("total_read_pages") or 0),
+                        int(b.get("last_open") or 0),
+                        md5,
+                        now,
+                    ),
+                )
+                books_upserted += 1
+
+            for row in daily_rows:
+                ko_id = int(row.get("koreader_book_id") or row.get("id_book") or 0)
+                read_date = str(row.get("read_date") or row.get("date") or "").strip()[:10]
+                if ko_id <= 0 or len(read_date) != 10:
+                    continue
+                stat_book_id = id_map.get(ko_id) or f"{dev.lower()}:{ko_id}"
+                # Ensure parent book exists if daily_rows arrived independently
+                if ko_id not in id_map:
+                    exists = conn.execute(
+                        "SELECT 1 FROM reading_stat_books WHERE id = ?",
+                        (stat_book_id,),
+                    ).fetchone()
+                    if not exists:
+                        continue
+                conn.execute(
+                    """
+                    INSERT INTO reading_stat_days (
+                        device, book_id, read_date, duration_sec, pages_read, first_ts, last_ts, synced_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(device, book_id, read_date) DO UPDATE SET
+                        duration_sec = excluded.duration_sec,
+                        pages_read = excluded.pages_read,
+                        first_ts = excluded.first_ts,
+                        last_ts = excluded.last_ts,
+                        synced_at = excluded.synced_at
+                    """,
+                    (
+                        dev,
+                        stat_book_id,
+                        read_date,
+                        max(0, int(row.get("duration_sec") or row.get("duration") or 0)),
+                        max(0, int(row.get("pages_read") or row.get("pages") or 0)),
+                        int(row.get("first_ts") or 0),
+                        int(row.get("last_ts") or 0),
+                        now,
+                    ),
+                )
+                days_upserted += 1
+
+        return {
+            "device": dev,
+            "books_synced": books_upserted,
+            "daily_entries_synced": days_upserted,
+            "synced_at": now,
+        }
+
+    def get_reading_stats(
+        self,
+        year: int | None = None,
+        month: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        device: str | None = None,
+    ) -> dict[str, Any]:
+        where_clauses: list[str] = []
+        params: list[Any] = []
+
+        if device and device.strip():
+            where_clauses.append("LOWER(d.device) = LOWER(?)")
+            params.append(device.strip())
+        if month and re.match(r"^\d{4}-\d{2}$", month.strip()):
+            where_clauses.append("d.read_date LIKE ?")
+            params.append(f"{month.strip()}-%")
+        elif year is not None:
+            where_clauses.append("d.read_date LIKE ?")
+            params.append(f"{int(year):04d}-%")
+        if start_date and re.match(r"^\d{4}-\d{2}-\d{2}$", start_date.strip()):
+            where_clauses.append("d.read_date >= ?")
+            params.append(start_date.strip())
+        if end_date and re.match(r"^\d{4}-\d{2}-\d{2}$", end_date.strip()):
+            where_clauses.append("d.read_date <= ?")
+            params.append(end_date.strip())
+
+        where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+        with self._connect() as conn:
+            # Available years for UI selector
+            year_rows = conn.execute(
+                "SELECT DISTINCT substr(read_date, 1, 4) AS yr FROM reading_stat_days ORDER BY yr DESC"
+            ).fetchall()
+            available_years = [int(r["yr"]) for r in year_rows if r["yr"] and r["yr"].isdigit()]
+
+            # Per-book reading progress within the selected time range
+            book_rows = conn.execute(
+                (
+                    "SELECT b.id, b.title, b.author, b.pages, b.total_read_time, b.total_read_pages, b.device, "
+                    "SUM(d.duration_sec) AS range_duration_sec, "
+                    "SUM(d.pages_read) AS range_pages_read, "
+                    "COUNT(DISTINCT d.read_date) AS active_days, "
+                    "MIN(d.read_date) AS first_date, "
+                    "MAX(d.read_date) AS last_date "
+                    "FROM reading_stat_days d "
+                    "JOIN reading_stat_books b ON b.id = d.book_id "
+                    f"{where_sql} "  # nosec B608
+                    "GROUP BY b.id "
+                    "ORDER BY last_date DESC, range_duration_sec DESC"
+                ),
+                params,
+            ).fetchall()
+
+            # Per-day calendar entries (Calendar View + Time Range)
+            day_rows = conn.execute(
+                (
+                    "SELECT d.read_date, SUM(d.duration_sec) AS duration_sec, "
+                    "SUM(d.pages_read) AS pages_read, COUNT(DISTINCT d.book_id) AS book_count "
+                    "FROM reading_stat_days d "
+                    f"{where_sql} "  # nosec B608
+                    "GROUP BY d.read_date "
+                    "ORDER BY d.read_date ASC"
+                ),
+                params,
+            ).fetchall()
+
+            # Books per day (for Calendar View tooltips/details)
+            day_book_rows = conn.execute(
+                (
+                    "SELECT d.read_date, b.title, b.author, d.duration_sec, d.pages_read "
+                    "FROM reading_stat_days d "
+                    "JOIN reading_stat_books b ON b.id = d.book_id "
+                    f"{where_sql} "  # nosec B608
+                    "ORDER BY d.read_date ASC, d.duration_sec DESC"
+                ),
+                params,
+            ).fetchall()
+
+            last_sync_row = conn.execute("SELECT MAX(synced_at) AS ts FROM reading_stat_books").fetchone()
+
+        books_by_day: dict[str, list[dict[str, Any]]] = {}
+        for r in day_book_rows:
+            books_by_day.setdefault(r["read_date"], []).append(
+                {
+                    "title": r["title"],
+                    "author": r["author"],
+                    "duration_sec": int(r["duration_sec"] or 0),
+                    "pages_read": int(r["pages_read"] or 0),
+                }
+            )
+
+        calendar_days: list[dict[str, Any]] = []
+        total_duration_sec = 0
+        total_pages_read = 0
+        for r in day_rows:
+            dur = int(r["duration_sec"] or 0)
+            pgs = int(r["pages_read"] or 0)
+            total_duration_sec += dur
+            total_pages_read += pgs
+            calendar_days.append(
+                {
+                    "date": r["read_date"],
+                    "duration_sec": dur,
+                    "duration_min": round(dur / 60.0, 1),
+                    "pages_read": pgs,
+                    "book_count": int(r["book_count"] or 0),
+                    "books": books_by_day.get(r["read_date"], []),
+                }
+            )
+
+        # Compute reading streaks from calendar_days
+        best_streak = 0
+        current_streak = 0
+        prev_day = None
+        for entry in calendar_days:
+            cur_day = datetime.strptime(entry["date"], "%Y-%m-%d").date()
+            if prev_day is not None and (cur_day - prev_day).days == 1:
+                current_streak += 1
+            else:
+                current_streak = 1
+            if current_streak > best_streak:
+                best_streak = current_streak
+            prev_day = cur_day
+
+        books_progress: list[dict[str, Any]] = []
+        finished_count = 0
+        for r in book_rows:
+            pages = int(r["pages"] or 0)
+            tot_pages = int(r["total_read_pages"] or 0)
+            range_pages = int(r["range_pages_read"] or 0)
+            # Estimate completion % cleanly
+            if pages > 0:
+                pct = min(100.0, round((max(tot_pages, range_pages) / pages) * 100.0, 1))
+            else:
+                pct = 0.0
+            is_finished = pct >= 85.0 and pages >= 20
+            if is_finished:
+                finished_count += 1
+            dur_sec = int(r["range_duration_sec"] or 0)
+            books_progress.append(
+                {
+                    "id": r["id"],
+                    "title": r["title"],
+                    "author": r["author"],
+                    "device": r["device"],
+                    "pages": pages,
+                    "total_read_pages": tot_pages,
+                    "range_pages_read": range_pages,
+                    "percent_finished": pct,
+                    "finished": is_finished,
+                    "range_duration_sec": dur_sec,
+                    "range_duration_min": round(dur_sec / 60.0, 1),
+                    "range_duration_hours": round(dur_sec / 3600.0, 2),
+                    "active_days": int(r["active_days"] or 0),
+                    "first_date": r["first_date"],
+                    "last_date": r["last_date"],
+                }
+            )
+
+        active_days_count = len(calendar_days)
+        avg_min_per_active_day = round((total_duration_sec / 60.0) / active_days_count, 1) if active_days_count else 0.0
+
+        return {
+            "filters": {
+                "year": year,
+                "month": month,
+                "start_date": start_date,
+                "end_date": end_date,
+                "device": device,
+            },
+            "available_years": available_years,
+            "last_synced_at": last_sync_row["ts"] if last_sync_row else None,
+            "summary": {
+                "total_duration_sec": total_duration_sec,
+                "total_duration_min": round(total_duration_sec / 60.0, 1),
+                "total_duration_hours": round(total_duration_sec / 3600.0, 2),
+                "total_pages_read": total_pages_read,
+                "active_days": active_days_count,
+                "avg_min_per_active_day": avg_min_per_active_day,
+                "books_read_count": len(books_progress),
+                "books_finished_count": finished_count,
+                "best_streak_days": best_streak,
+                "latest_streak_days": current_streak,
+            },
+            "books": books_progress,
+            "calendar": calendar_days,
         }

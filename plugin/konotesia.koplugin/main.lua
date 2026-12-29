@@ -28,7 +28,7 @@ local T = ffiUtil.template
 
 local Client = require("client")
 local bit = require("bit")
-local PLUGIN_VERSION = "0.0.1"
+local PLUGIN_VERSION = "0.0.2"
 local GITHUB_REPO = "thementalcoding/KoNotesIA"
 local REMOTE_POLL_SECONDS = 5
 
@@ -560,6 +560,131 @@ function KoNotesIA:syncDeviceCatalog(interactive)
     end
 end
 
+function KoNotesIA:syncReadingStats(interactive)
+    local server_url = self:getServerUrl()
+    if server_url == "" then
+        if interactive then
+            UIManager:show(InfoMessage:new{ text = _("Please configure the KoNotesIA Server URL first.") })
+        end
+        return
+    end
+
+    local do_stats = function()
+        local ok_sq3, SQ3 = pcall(require, "lua-ljsqlite3/init")
+        if not ok_sq3 or not SQ3 then
+            if interactive then
+                UIManager:show(InfoMessage:new{ text = _("SQLite3 module is not available in this KOReader build.") })
+            end
+            return
+        end
+
+        local db_path = DataStorage:getSettingsDir() .. "/statistics.sqlite3"
+        if not lfs.attributes(db_path) then
+            if interactive then
+                UIManager:show(InfoMessage:new{ text = _("No KOReader reading statistics database found yet.") })
+            end
+            return
+        end
+
+        local ok_open, conn = pcall(SQ3.open, db_path, "ro")
+        if not ok_open or not conn then
+            ok_open, conn = pcall(SQ3.open, db_path)
+        end
+        if not ok_open or not conn then
+            if interactive then
+                UIManager:show(InfoMessage:new{ text = T(_("Could not open statistics.sqlite3:\n%1"), tostring(conn)) })
+            end
+            return
+        end
+
+        local books = {}
+        local daily_rows = {}
+        local ok_read, read_err = pcall(function()
+            local b_stmt = conn:prepare(
+                "SELECT id, COALESCE(title, ''), COALESCE(authors, ''), COALESCE(pages, 0), " ..
+                "COALESCE(total_read_time, 0), COALESCE(total_read_pages, 0), COALESCE(last_open, 0), COALESCE(md5, '') FROM book"
+            )
+            if b_stmt then
+                for row in b_stmt:rows() do
+                    table.insert(books, {
+                        koreader_book_id = tonumber(row[1]) or 0,
+                        title = tostring(row[2] or ""),
+                        author = tostring(row[3] or ""),
+                        pages = tonumber(row[4]) or 0,
+                        total_read_time = tonumber(row[5]) or 0,
+                        total_read_pages = tonumber(row[6]) or 0,
+                        last_open = tonumber(row[7]) or 0,
+                        md5 = tostring(row[8] or ""),
+                    })
+                end
+                b_stmt:close()
+            end
+
+            local d_stmt = conn:prepare(
+                "SELECT id_book, strftime('%Y-%m-%d', start_time, 'unixepoch', 'localtime') AS read_date, " ..
+                "SUM(duration) AS duration_sec, COUNT(DISTINCT page) AS pages_read, " ..
+                "MIN(start_time) AS first_ts, MAX(start_time) AS last_ts " ..
+                "FROM page_stat_data " ..
+                "WHERE start_time > 0 AND duration > 0 " ..
+                "GROUP BY id_book, read_date"
+            )
+            if d_stmt then
+                for row in d_stmt:rows() do
+                    local rdate = tostring(row[2] or "")
+                    if rdate ~= "" then
+                        table.insert(daily_rows, {
+                            koreader_book_id = tonumber(row[1]) or 0,
+                            read_date = rdate,
+                            duration_sec = tonumber(row[3]) or 0,
+                            pages_read = tonumber(row[4]) or 0,
+                            first_ts = tonumber(row[5]) or 0,
+                            last_ts = tonumber(row[6]) or 0,
+                        })
+                    end
+                end
+                d_stmt:close()
+            end
+        end)
+        pcall(function() conn:close() end)
+
+        if not ok_read then
+            logger.warn("KoNotesIA: reading stats query failed:", read_err)
+            if interactive then
+                UIManager:show(InfoMessage:new{ text = T(_("Reading statistics export failed:\n%1"), tostring(read_err)) })
+            end
+            return
+        end
+
+        local ok, res = Client.syncReadingStats(server_url, self:getApiToken(), {
+            device = self:getDeviceName(),
+            books = books,
+            daily_rows = daily_rows,
+        })
+        if ok then
+            if interactive then
+                UIManager:show(InfoMessage:new{
+                    text = T(_("Synced reading statistics:\n%1 books · %2 daily records."), #books, #daily_rows),
+                    timeout = 3,
+                })
+            end
+        else
+            logger.warn("KoNotesIA: reading stats sync failed:", res)
+            if interactive then
+                UIManager:show(InfoMessage:new{ text = T(_("Reading stats sync failed:\n%1"), tostring(res)) })
+            end
+        end
+    end
+
+    if interactive then
+        if NetworkMgr:willRerunWhenOnline(do_stats) then
+            return
+        end
+        do_stats()
+    elseif NetworkMgr:isOnline() then
+        do_stats()
+    end
+end
+
 function KoNotesIA:pullQueuedBooks(interactive)
     local server_url = self:getServerUrl()
     if server_url == "" then
@@ -618,9 +743,14 @@ function KoNotesIA:pullQueuedBooks(interactive)
                 self:syncAllHistoryBooks(false)
                 Client.ackTransfer(server_url, self:getApiToken(), item.id)
                 synced = synced + 1
+            elseif item.action == "sync_stats" then
+                self:syncReadingStats(false)
+                Client.ackTransfer(server_url, self:getApiToken(), item.id)
+                synced = synced + 1
             elseif item.action == "sync_all" then
                 self:syncDeviceCatalog(false)
                 self:syncAllHistoryBooks(false)
+                self:syncReadingStats(false)
                 Client.ackTransfer(server_url, self:getApiToken(), item.id)
                 synced = synced + 1
             elseif item.action == "delete" then
@@ -1019,6 +1149,7 @@ end
 function KoNotesIA:onCloseDocument()
     if self:isAutoSyncEnabled() then
         self:syncCurrentBook(false)
+        self:syncReadingStats(false)
         self:pullQueuedBooks(false)
     end
 end
@@ -1299,6 +1430,12 @@ function KoNotesIA:addToMainMenu(menu_items)
                 text = _("Sync device library catalog"),
                 callback = function()
                     self:syncDeviceCatalog(true)
+                end,
+            },
+            {
+                text = _("Sync reading statistics (Calendar)"),
+                callback = function()
+                    self:syncReadingStats(true)
                 end,
             },
             {
