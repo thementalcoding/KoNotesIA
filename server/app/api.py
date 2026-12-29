@@ -701,7 +701,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             books=[b.model_dump() for b in payload.books],
             daily_rows=[d.model_dump() for d in payload.daily_rows],
         )
-        _touch_device(payload.device, "reading_stats_sync", f"{result['books_synced']} books, {result['daily_entries_synced']} days")
         return {"status": "ok", **result}
 
     @app.get("/api/v1/reading-stats/summary", dependencies=[Depends(verify_token)])
