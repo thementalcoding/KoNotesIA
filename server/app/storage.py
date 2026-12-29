@@ -390,11 +390,12 @@ class Storage:
     ) -> dict[str, Any]:
         now = _utc_now_iso()
         device_name = device.strip() or "KOReader"
-        act = action if action in ("sync_catalog", "sync_highlights", "sync_all") else "sync_catalog"
+        act = action if action in ("sync_catalog", "sync_highlights", "sync_stats", "sync_all") else "sync_catalog"
         label = {
             "sync_catalog": "Sincronizar catálogo del Kindle",
             "sync_highlights": "Sincronizar subrayados del Kindle",
-            "sync_all": "Sincronizar catálogo y subrayados",
+            "sync_stats": "Sincronizar estadísticas de lectura del Kindle",
+            "sync_all": "Sincronizar catálogo, subrayados y estadísticas",
         }[act]
         with self._connect() as conn:
             existing = conn.execute(
