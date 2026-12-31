@@ -28,7 +28,7 @@ local T = ffiUtil.template
 
 local Client = require("client")
 local bit = require("bit")
-local PLUGIN_VERSION = "0.0.2"
+local PLUGIN_VERSION = "0.0.3"
 local GITHUB_REPO = "thementalcoding/KoNotesIA"
 local REMOTE_POLL_SECONDS = 5
 

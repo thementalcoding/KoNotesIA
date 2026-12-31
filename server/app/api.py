@@ -268,7 +268,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="KoNotesIA Server",
         description="Self-hosted KOReader highlight & catalog hub with Obsidian export, Calibre bridge, OPDS, and MCP server.",
-        version="0.0.2",
+        version="0.0.3",
         lifespan=lifespan,
     )
     app.state.storage = storage
@@ -397,7 +397,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "service": "konotesia",
-            "version": "0.0.2",
+            "version": "0.0.3",
             "auth_required": bool(cfg.api_token),
             "mcp_enabled": cfg.mcp_enabled,
             "mcp_activity": {
@@ -788,7 +788,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         main_text = (plugin_dir / "main.lua").read_text(encoding="utf-8")
         m = re.search(r'PLUGIN_VERSION\s*=\s*"([^"]+)"', main_text)
-        version = m.group(1) if m else "0.0.2"
+        version = m.group(1) if m else "0.0.3"
 
         buf = io.BytesIO()
         included: list[str] = []
@@ -823,7 +823,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         now = time.time()
         if not force and _gh_update_cache["data"] is not None and (now - _gh_update_cache["ts"]) < 300:
             return _gh_update_cache["data"]
-        current = "0.0.2"
+        current = "0.0.3"
         url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
         try:
             resp = httpx.get(
