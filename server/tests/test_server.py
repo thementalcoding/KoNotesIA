@@ -344,7 +344,7 @@ def test_direct_file_upload_all_koreader_formats(tmp_path: Path) -> None:
     client = TestClient(app)
 
     # Valid PDF upload without Calibre
-    pdf_b64 = base64.b64encode(b"%PDF-1.4\n%test").decode("ascii")
+    pdf_b64 = base64.b64encode(b"%PDF-1.4\n" + b"0" * 120 + b"\n%%EOF").decode("ascii")
     res = client.post(
         "/api/v1/device/upload",
         json={
@@ -365,6 +365,17 @@ def test_direct_file_upload_all_koreader_formats(tmp_path: Path) -> None:
     dl = client.get("/api/v1/calibre/books/-1/download/Guia_Bullet_Journal.pdf")
     assert dl.status_code == 200
     assert dl.content.startswith(b"%PDF-1.4")
+
+    # Truncated 9-byte garbage PDF is rejected cleanly
+    tiny = client.post(
+        "/api/v1/device/upload",
+        json={
+            "device": "Kindle",
+            "filename": "broken.pdf",
+            "content_base64": base64.b64encode(b"123456789").decode("ascii"),
+        },
+    )
+    assert tiny.status_code == 400
 
     # Unsupported executable extension is rejected cleanly
     bad = client.post(

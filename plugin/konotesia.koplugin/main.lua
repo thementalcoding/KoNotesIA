@@ -1016,77 +1016,124 @@ function KoNotesIA:showDeleteConfirmMenu(items, server_url, target_dir)
             text = T(_("✓ CONFIRMAR Y BORRAR SELECCIONADOS (%1)"), countSelected()),
             mandatory = _("Calibre/notas a salvo"),
             callback = function()
-                if menu_widget then
-                    UIManager:close(menu_widget)
-                    menu_widget = nil
-                end
-                self.delete_dialog_open = false
-                local removed = 0
-                local kept = 0
-                local errs = 0
-                for _, e in ipairs(entries) do
-                    local it = e.item
-                    if e.checked then
-                        local del_path = trim(it.file_path or "")
-                        if del_path ~= "" and del_path:sub(1, #target_dir) == target_dir then
-                            local ok_rm = os.remove(del_path)
-                            if ok_rm or not lfs.attributes(del_path) then
-                                Client.ackTransfer(server_url, self:getApiToken(), it.id)
-                                removed = removed + 1
-                            else
-                                errs = errs + 1
-                            end
-                        else
-                            errs = errs + 1
+                local w = menu_widget
+                menu_widget = nil
+                UIManager:scheduleIn(0.05, function()
+                    local ok_run, run_err = pcall(function()
+                        if w then
+                            UIManager:close(w)
                         end
-                    else
-                        -- User unchecked this book: cancel its pending delete cleanly
-                        Client.ackTransfer(server_url, self:getApiToken(), it.id)
-                        kept = kept + 1
+                        self.delete_dialog_open = false
+                        local removed = 0
+                        local kept = 0
+                        local errs = 0
+                        for _, e in ipairs(entries) do
+                            local it = e.item
+                            if e.checked then
+                                local del_path = trim(it.file_path or "")
+                                if del_path ~= "" and del_path:sub(1, #target_dir) == target_dir then
+                                    local ok_rm = os.remove(del_path)
+                                    if ok_rm or not lfs.attributes(del_path) then
+                                        Client.ackTransfer(server_url, self:getApiToken(), it.id)
+                                        removed = removed + 1
+                                    else
+                                        errs = errs + 1
+                                    end
+                                else
+                                    Client.ackTransfer(server_url, self:getApiToken(), it.id)
+                                    errs = errs + 1
+                                end
+                            else
+                                Client.ackTransfer(server_url, self:getApiToken(), it.id)
+                                kept = kept + 1
+                            end
+                        end
+                        if removed > 0 then
+                            self:syncDeviceCatalog(false)
+                            self:refreshFileBrowserUI()
+                        end
+                        UIManager:show(InfoMessage:new{
+                            text = T(_("KoNotesIA: eliminados %1, conservados %2, errores %3."), removed, kept, errs),
+                            timeout = 4,
+                        })
+                    end)
+                    if not ok_run then
+                        self.delete_dialog_open = false
+                        logger.warn("KoNotesIA: delete confirm error:", run_err)
+                        pcall(Client.reportError, server_url, self:getApiToken(), {
+                            device = self:getDeviceName(),
+                            source = "kindle-plugin",
+                            level = "error",
+                            endpoint = "delete_confirm",
+                            message = tostring(run_err),
+                        })
                     end
-                end
-                if removed > 0 then
-                    self:syncDeviceCatalog(false)
-                    self:refreshFileBrowserUI()
-                end
-                UIManager:show(InfoMessage:new{
-                    text = T(_("KoNotesIA: eliminados %1, conservados %2, errores %3."), removed, kept, errs),
-                    timeout = 4,
-                })
+                end)
             end,
         })
 
         table.insert(tbl, {
             text = _("✕ CANCELAR TODO (no borrar ninguno)"),
             callback = function()
-                if menu_widget then
-                    UIManager:close(menu_widget)
-                    menu_widget = nil
-                end
-                self.delete_dialog_open = false
-                for _, e in ipairs(entries) do
-                    Client.ackTransfer(server_url, self:getApiToken(), e.item.id)
-                end
-                UIManager:show(Notification:new{
-                    text = _("KoNotesIA: borrado cancelado; ningún libro fue eliminado."),
-                })
+                local w = menu_widget
+                menu_widget = nil
+                UIManager:scheduleIn(0.05, function()
+                    local ok_run, run_err = pcall(function()
+                        if w then
+                            UIManager:close(w)
+                        end
+                        self.delete_dialog_open = false
+                        for _, e in ipairs(entries) do
+                            pcall(Client.ackTransfer, server_url, self:getApiToken(), e.item.id)
+                        end
+                        UIManager:show(Notification:new{
+                            text = _("KoNotesIA: borrado cancelado; ningún libro fue eliminado."),
+                        })
+                    end)
+                    if not ok_run then
+                        self.delete_dialog_open = false
+                        logger.warn("KoNotesIA: delete cancel error:", run_err)
+                        pcall(Client.reportError, server_url, self:getApiToken(), {
+                            device = self:getDeviceName(),
+                            source = "kindle-plugin",
+                            level = "error",
+                            endpoint = "delete_cancel",
+                            message = tostring(run_err),
+                        })
+                    end
+                end)
             end,
         })
         return tbl
     end
 
-    menu_widget = Menu:new{
-        title = T(_("Confirmar borrado en Kindle (%1/%2)"), countSelected(), #entries),
-        item_table = buildTable(),
-        is_borderless = false,
-        is_popout = true,
-        width = math.floor(require("device").screen:getWidth() * 0.9),
-        height = math.floor(require("device").screen:getHeight() * 0.7),
-        close_callback = function()
-            self.delete_dialog_open = false
-        end,
-    }
-    UIManager:show(menu_widget)
+    local ok_show, show_err = pcall(function()
+        local Screen = require("device").screen
+        menu_widget = Menu:new{
+            title = T(_("Confirmar borrado en Kindle (%1/%2)"), countSelected(), #entries),
+            item_table = buildTable(),
+            is_borderless = false,
+            is_popout = true,
+            width = math.floor(Screen:getWidth() * 0.9),
+            height = math.floor(Screen:getHeight() * 0.7),
+            close_callback = function()
+                self.delete_dialog_open = false
+            end,
+        }
+        menu_widget.show_parent = menu_widget
+        UIManager:show(menu_widget)
+    end)
+    if not ok_show then
+        self.delete_dialog_open = false
+        logger.warn("KoNotesIA: showDeleteConfirmMenu error:", show_err)
+        pcall(Client.reportError, server_url, self:getApiToken(), {
+            device = self:getDeviceName(),
+            source = "kindle-plugin",
+            level = "error",
+            endpoint = "show_delete_menu",
+            message = tostring(show_err),
+        })
+    end
 end
 
 function KoNotesIA:testConnection()

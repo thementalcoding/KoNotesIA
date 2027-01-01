@@ -22,6 +22,25 @@ KOREADER_SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
 MAX_DIRECT_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
 
 
+def validate_koreader_file_bytes(ext: str, raw_bytes: bytes) -> str | None:
+    """Return an error string if the file bytes are obviously invalid/truncated for the declared format, else None."""
+    if not raw_bytes:
+        return "File content is empty."
+    if len(raw_bytes) > MAX_DIRECT_UPLOAD_BYTES:
+        return "File exceeds 100 MB limit."
+    e = ext.lower()
+    if e == "pdf":
+        if len(raw_bytes) < 64 or not raw_bytes.lstrip().startswith(b"%PDF-"):
+            return "Invalid or truncated PDF file (must start with %PDF- and be >= 64 bytes)."
+    elif e in {"epub", "cbz", "docx"}:
+        if len(raw_bytes) < 100 or not raw_bytes.startswith(b"PK\x03\x04"):
+            return f"Invalid or truncated .{e} archive (must be a valid ZIP container >= 100 bytes)."
+    elif e in {"mobi", "azw", "azw3", "pdb", "prc", "djvu", "chm", "xps", "cbr"}:
+        if len(raw_bytes) < 100:
+            return f"File too small ({len(raw_bytes)} bytes) to be a valid .{e} document."
+    return None
+
+
 def create_mcp_server(
     storage: Storage,
     get_calibre: Callable[[], CalibreBridge] | None = None,
@@ -243,10 +262,9 @@ def create_mcp_server(
         except Exception as exc:
             return json.dumps({"status": "error", "error": f"Failed to load file content: {exc}"}, ensure_ascii=False)
 
-        if not raw_bytes:
-            return json.dumps({"status": "error", "error": "File content is empty."}, ensure_ascii=False)
-        if len(raw_bytes) > MAX_DIRECT_UPLOAD_BYTES:
-            return json.dumps({"status": "error", "error": "File exceeds 100 MB limit."}, ensure_ascii=False)
+        val_err = validate_koreader_file_bytes(ext, raw_bytes or b"")
+        if val_err:
+            return json.dumps({"status": "error", "error": val_err}, ensure_ascii=False)
 
         dest = (uploads_dir / safe_name).resolve()
         if uploads_dir not in dest.parents:
@@ -304,6 +322,28 @@ def create_mcp_server(
         device: str = "Kindle",
     ) -> str:
         """Queue safe removal of a book from the Kindle ONLY if it exists in Calibre (never touches Calibre or saved highlights/Obsidian). Opens an interactive checklist popup on the Kindle so the user can uncheck any book before confirming."""
+        clean_path = str(file_path or "").strip()
+        if not clean_path or not clean_path.startswith("/") or clean_path.endswith("/"):
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": "A valid full file_path from list_device_books() is required (cannot be empty).",
+                },
+                ensure_ascii=False,
+            )
+
+        # Ensure file_path actually exists in the synced Kindle catalog
+        device_books = storage.list_device_books(device=device or None, limit=2000)
+        on_device = next((b for b in device_books if (b.get("file_path") or "").strip() == clean_path), None)
+        if on_device is None:
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": f"Path '{clean_path}' was not found in the synced Kindle catalog. Call list_device_books() first to get the exact file_path.",
+                },
+                ensure_ascii=False,
+            )
+
         bridge = _calibre()
         st = bridge.status()
         if not st["available"]:
@@ -317,9 +357,15 @@ def create_mcp_server(
             txt = "".join(ch for ch in txt if unicodedata.category(ch) != "Mn")
             return re.sub(r"[^a-z0-9]+", " ", txt.lower()).strip()
 
-        raw_name = title or file_path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        raw_name = (title or "").strip() or (on_device.get("title") or "").strip() or clean_path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
         target_norm = _norm(raw_name)
-        file_norm = _norm(file_path.rsplit("/", 1)[-1].rsplit(".", 1)[0])
+        file_norm = _norm(clean_path.rsplit("/", 1)[-1].rsplit(".", 1)[0])
+        if len(target_norm) < 3 and len(file_norm) < 3:
+            return json.dumps(
+                {"status": "error", "error": "Book title/filename is too short to match safely against Calibre."},
+                ensure_ascii=False,
+            )
+
         calibre_books = bridge.list_books(limit=2000, offset=0)
 
         matched_calibre = None
@@ -327,11 +373,15 @@ def create_mcp_server(
             ct = _norm(cb.get("title", ""))
             if not ct:
                 continue
-            if (
-                ct == target_norm
-                or ct == file_norm
-                or (len(ct) >= 10 and (ct[:26] in target_norm or ct[:26] in file_norm or target_norm[:26] in ct))
-            ):
+            exact = (target_norm and ct == target_norm) or (file_norm and ct == file_norm)
+            prefix_match = (
+                len(ct) >= 10
+                and (
+                    (len(target_norm) >= 10 and (ct[:26] in target_norm or target_norm[:26] in ct))
+                    or (len(file_norm) >= 10 and (ct[:26] in file_norm or file_norm[:26] in ct))
+                )
+            )
+            if exact or prefix_match:
                 matched_calibre = cb
                 break
 
@@ -347,7 +397,7 @@ def create_mcp_server(
 
         item = storage.enqueue_delete(
             device=device,
-            file_path=file_path,
+            file_path=clean_path,
             title=matched_calibre["title"],
             author=matched_calibre.get("authors", ""),
             require_confirm=True,

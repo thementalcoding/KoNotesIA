@@ -21,7 +21,12 @@ from pydantic import BaseModel, Field
 
 from .calibre import CalibreBridge
 from .config import Settings, load_settings
-from .mcp_server import KOREADER_SUPPORTED_EXTENSIONS, MAX_DIRECT_UPLOAD_BYTES, create_mcp_server
+from .mcp_server import (
+    KOREADER_SUPPORTED_EXTENSIONS,
+    MAX_DIRECT_UPLOAD_BYTES,
+    create_mcp_server,
+    validate_koreader_file_bytes,
+)
 from .storage import Storage
 
 DASHBOARD_PATH = Path(__file__).parent / "dashboard.html"
@@ -585,10 +590,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raw_bytes = base64.b64decode(payload.content_base64)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Invalid base64 content: {exc}") from exc
-        if not raw_bytes:
-            raise HTTPException(status_code=400, detail="Empty file")
-        if len(raw_bytes) > MAX_DIRECT_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="File exceeds 100 MB limit")
+        val_err = validate_koreader_file_bytes(ext, raw_bytes)
+        if val_err:
+            code = 413 if "100 MB" in val_err else 400
+            raise HTTPException(status_code=code, detail=val_err)
         dest = (uploads_dir / safe_name).resolve()
         if uploads_dir not in dest.parents:
             raise HTTPException(status_code=400, detail="Invalid filename")
