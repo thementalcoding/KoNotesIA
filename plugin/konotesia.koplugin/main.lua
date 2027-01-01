@@ -28,7 +28,7 @@ local T = ffiUtil.template
 
 local Client = require("client")
 local bit = require("bit")
-local PLUGIN_VERSION = "0.0.4"
+local PLUGIN_VERSION = "0.0.4.1"
 local GITHUB_REPO = "thementalcoding/KoNotesIA"
 local REMOTE_POLL_SECONDS = 5
 
@@ -764,6 +764,12 @@ function KoNotesIA:pullQueuedBooks(interactive)
                 self:syncReadingStats(false)
                 Client.ackTransfer(server_url, self:getApiToken(), item.id)
                 synced = synced + 1
+            elseif item.action == "update_plugin" then
+                Client.ackTransfer(server_url, self:getApiToken(), item.id)
+                UIManager:scheduleIn(0.2, function()
+                    pcall(function() self:checkPluginUpdate(false, true) end)
+                end)
+                synced = synced + 1
             elseif item.action == "delete" then
                 if tostring(item.format or "") == "confirm" then
                     table.insert(confirm_deletes, item)
@@ -1313,19 +1319,27 @@ function KoNotesIA:pollRemoteQueue()
     end
 end
 
-function KoNotesIA:checkPluginUpdate(interactive)
+function KoNotesIA:checkPluginUpdate(interactive, prefer_local)
     local server_url = self:getServerUrl()
 
     local do_check = function()
-        -- 1) Comprobar primero la última release oficial en GitHub
-        local ok, info = Client.getLatestPluginFromGitHub(GITHUB_REPO)
-        -- 2) Respaldo automático al servidor local KoNotesIA si GitHub no responde
-        if (not ok or type(info) ~= "table" or not info.version) and server_url ~= "" then
-            local ok_local, info_local = Client.getLatestPlugin(server_url, self:getApiToken())
-            if ok_local and type(info_local) == "table" and info_local.version then
-                ok = true
-                info = info_local
+        local ok, info
+        if prefer_local and server_url ~= "" then
+            ok, info = Client.getLatestPlugin(server_url, self:getApiToken())
+            if ok and type(info) == "table" then
                 info.source = "server"
+            end
+        else
+            -- 1) Comprobar primero la última release oficial en GitHub
+            ok, info = Client.getLatestPluginFromGitHub(GITHUB_REPO)
+            -- 2) Respaldo automático al servidor local KoNotesIA si GitHub no responde
+            if (not ok or type(info) ~= "table" or not info.version) and server_url ~= "" then
+                local ok_local, info_local = Client.getLatestPlugin(server_url, self:getApiToken())
+                if ok_local and type(info_local) == "table" and info_local.version then
+                    ok = true
+                    info = info_local
+                    info.source = "server"
+                end
             end
         end
 
@@ -1339,10 +1353,15 @@ function KoNotesIA:checkPluginUpdate(interactive)
         end
 
         local remote_ver = tostring(info.version)
-        if remote_ver == PLUGIN_VERSION then
+        local remote_crc = tostring(info.crc32 or ""):lower()
+        local installed_crc = tostring(self.settings and self.settings:readSetting("plugin_crc32") or ""):lower()
+        local crc_changed = (remote_crc ~= "" and installed_crc ~= "" and remote_crc ~= installed_crc)
+        local same_ver_update = (remote_ver == PLUGIN_VERSION) and (crc_changed or prefer_local == true)
+
+        if remote_ver == PLUGIN_VERSION and not same_ver_update then
             if interactive then
                 UIManager:show(InfoMessage:new{
-                    text = T(_("KoNotesIA v%1 is already up to date."), PLUGIN_VERSION),
+                    text = T(_("KoNotesIA v%1 is already up to date (CRC: %2)."), PLUGIN_VERSION, installed_crc ~= "" and installed_crc or "-"),
                     timeout = 3,
                 })
             end
@@ -1350,12 +1369,14 @@ function KoNotesIA:checkPluginUpdate(interactive)
         end
 
         local source_label = (info.source == "github") and ("GitHub (" .. GITHUB_REPO .. ")") or _("local server")
+        local crc_note = remote_crc ~= "" and ("\nCRC-32: " .. remote_crc) or ""
         UIManager:show(ConfirmBox:new{
             text = T(
-                _("New KoNotesIA plugin version available: v%1 (installed: v%2)\nSource: %3\n\nDownload and install over Wi-Fi now?\n(Integrity check included; .env config is preserved.)"),
+                _("KoNotesIA plugin update available: v%1 (installed: v%2)\nSource: %3%4\n\nDownload, verify Lua syntax + CRC-32, and install over Wi-Fi now?\n(.env config is preserved.)"),
                 remote_ver,
                 PLUGIN_VERSION,
-                source_label
+                source_label,
+                crc_note
             ),
             ok_text = _("Update now"),
             cancel_text = _("Later"),
@@ -1433,10 +1454,11 @@ function KoNotesIA:applyPluginUpdate(info)
         return
     end
 
-    -- 3. Verify required Lua files exist and are non-empty before replacing anything
+    -- 3. Verify required Lua files exist, are authentic KoNotesIA plugin files, and compile cleanly
     local required_files = { "_meta.lua", "client.lua", "main.lua" }
     for _, fname in ipairs(required_files) do
-        local st = lfs.attributes(stage_dir .. "/" .. fname)
+        local fpath = stage_dir .. "/" .. fname
+        local st = lfs.attributes(fpath)
         if not st or st.mode ~= "file" or (st.size or 0) < 50 then
             cleanup()
             UIManager:show(InfoMessage:new{
@@ -1444,13 +1466,40 @@ function KoNotesIA:applyPluginUpdate(info)
             })
             return
         end
+        local chunk, syntax_err = loadfile(fpath)
+        if not chunk then
+            cleanup()
+            UIManager:show(InfoMessage:new{
+                text = T(_("Lua syntax check failed in %1:\n%2\nUpdate aborted safely."), fname, tostring(syntax_err)),
+            })
+            return
+        end
     end
 
-    -- 4. Atomically replace plugin Lua files (never touches .env) and remove the ZIP
+    -- Verify plugin authenticity markers so a foreign ZIP can never overwrite KoNotesIA
+    local meta_fh = io.open(stage_dir .. "/_meta.lua", "r")
+    local meta_txt = meta_fh and meta_fh:read("*a") or ""
+    if meta_fh then meta_fh:close() end
+    local main_fh = io.open(stage_dir .. "/main.lua", "r")
+    local main_txt = main_fh and main_fh:read("*a") or ""
+    if main_fh then main_fh:close() end
+    if not meta_txt:find("KoNotesIA", 1, true) or not main_txt:find("WidgetContainer:extend", 1, true) then
+        cleanup()
+        UIManager:show(InfoMessage:new{
+            text = _("ZIP does not look like a genuine KoNotesIA plugin. Update aborted safely."),
+        })
+        return
+    end
+
+    -- 4. Atomically replace plugin Lua files (never touches .env), record installed CRC-32, and remove the ZIP
+    local installed_crc = computeFileCRC32(tmp_zip) or tostring(info.crc32 or "")
     for _, fname in ipairs(required_files) do
         local src = stage_dir .. "/" .. fname
         local dst = PLUGIN_DIR .. fname
         os.rename(src, dst)
+    end
+    if installed_crc ~= "" then
+        self:saveSetting("plugin_crc32", installed_crc:lower())
     end
     cleanup()
 

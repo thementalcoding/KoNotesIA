@@ -426,12 +426,13 @@ class Storage:
     ) -> dict[str, Any]:
         now = _utc_now_iso()
         device_name = device.strip() or "KOReader"
-        act = action if action in ("sync_catalog", "sync_highlights", "sync_stats", "sync_all") else "sync_catalog"
+        act = action if action in ("sync_catalog", "sync_highlights", "sync_stats", "sync_all", "update_plugin") else "sync_catalog"
         label = {
             "sync_catalog": "Sincronizar catálogo del Kindle",
             "sync_highlights": "Sincronizar subrayados del Kindle",
             "sync_stats": "Sincronizar estadísticas de lectura del Kindle",
             "sync_all": "Sincronizar catálogo, subrayados y estadísticas",
+            "update_plugin": "Comprobar/actualizar plugin KoNotesIA (CRC-32)",
         }[act]
         with self._connect() as conn:
             existing = conn.execute(
@@ -649,6 +650,64 @@ class Storage:
                     )
                     updated += 1
         return updated
+
+    def browse_device_documents(
+        self,
+        subfolder: str = "",
+        device: str | None = None,
+    ) -> dict[str, Any]:
+        """Read-only explorer strictly confined to the Kindle's synced Documents/books directory."""
+        clean_sub = subfolder.strip().strip("/").replace("..", "")
+        books = self.list_device_books(device=device, limit=2000)
+
+        # Infer common books root prefix from synced paths (strictly inside Kindle documents)
+        roots: list[str] = []
+        for b in books:
+            fp = (b.get("file_path") or "").strip()
+            if "/documents/" in fp:
+                idx = fp.index("/documents/")
+                rest = fp[idx + len("/documents/"):]
+                parts = rest.split("/")
+                if len(parts) >= 2:
+                    roots.append(fp[: idx + len("/documents/")] + parts[0])
+                else:
+                    roots.append(fp[: idx + len("/documents/")].rstrip("/"))
+        root_prefix = max(set(roots), key=roots.count) if roots else "/mnt/us/documents"
+
+        folder_counts: dict[str, int] = {}
+        files: list[dict[str, Any]] = []
+        prefix_with_sub = f"{root_prefix}/{clean_sub}" if clean_sub else root_prefix
+
+        for b in books:
+            fp = (b.get("file_path") or "").strip()
+            if not fp.startswith(prefix_with_sub + "/"):
+                continue
+            rel = fp[len(prefix_with_sub) + 1:]
+            if "/" in rel:
+                child_dir = rel.split("/", 1)[0]
+                folder_counts[child_dir] = folder_counts.get(child_dir, 0) + 1
+            else:
+                files.append({
+                    "filename": rel,
+                    "title": b.get("title") or rel,
+                    "author": b.get("author") or "",
+                    "format": b.get("format") or "",
+                    "file_path": fp,
+                    "pages": b.get("pages"),
+                    "percent_finished": b.get("percent_finished"),
+                    "highlight_count": b.get("highlight_count") or 0,
+                })
+
+        folders = [{"name": k, "file_count": folder_counts[k]} for k in sorted(folder_counts.keys(), key=str.lower)]
+        files.sort(key=lambda x: x["filename"].lower())
+        return {
+            "root": root_prefix,
+            "current_folder": clean_sub,
+            "folder_count": len(folders),
+            "file_count": len(files),
+            "folders": folders,
+            "files": files,
+        }
 
     def list_device_books(
         self,

@@ -387,3 +387,28 @@ def test_direct_file_upload_all_koreader_formats(tmp_path: Path) -> None:
         },
     )
     assert bad.status_code == 400
+
+
+def test_browse_device_documents_jailed_to_documents(tmp_path: Path) -> None:
+    app = create_app(_make_settings(tmp_path))
+    client = TestClient(app)
+
+    client.post(
+        "/api/v1/device/catalog",
+        json={
+            "device": "Kindle",
+            "books": [
+                {"title": "Book A", "author": "Author A", "format": "epub", "file_path": "/mnt/us/documents/Books/Cat1/Book_A.epub"},
+                {"title": "Book B", "author": "Author B", "format": "pdf", "file_path": "/mnt/us/documents/Books/RootDoc.pdf"},
+            ],
+        },
+    )
+    root = client.get("/api/v1/device/browse").json()
+    assert root["folder_count"] == 1
+    assert root["folders"][0]["name"] == "Cat1"
+    assert root["file_count"] == 1
+    assert root["files"][0]["filename"] == "RootDoc.pdf"
+
+    sub = client.get("/api/v1/device/browse", params={"subfolder": "Cat1"}).json()
+    assert sub["file_count"] == 1
+    assert sub["files"][0]["filename"] == "Book_A.epub"

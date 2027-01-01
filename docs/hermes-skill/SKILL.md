@@ -1,7 +1,7 @@
 ---
 name: konotesia
 description: Gestiona libros del Kindle (KOReader), Calibre, subrayados en Obsidian y envío directo de archivos o libros a carpetas del Kindle vía MCP KoNotesIA.
-version: 1.9.0
+version: 1.9.1
 author: KoNotesIA
 license: MIT
 platforms: [linux, macos, windows]
@@ -29,4 +29,4 @@ Reglas:
    - Para actualizar solo el **catálogo** de libros: `trigger_device_sync(action="catalog")`.
    - Con **Remote AI mode** activo en KOReader, el Kindle recoge la orden en ≤5 s y sube los subrayados (incluido el libro abierto); espera ~5–8 s y comprueba `get_recent_highlights`. Si el Kindle no está en modo remoto, indica pulsar **Sync all highlights in history** en KOReader.
 7. **Ver estado del Dashboard, configuración o errores (SIN token)**: usa las herramientas MCP **`get_device_status()`** y **`get_server_errors(limit=20)`**. Nunca uses `curl` a `/api/v1/errors` ni `/api/v1/settings`, y nunca pidas el token del Dashboard.
-8. **Ahorro de contexto**: usa `limit` pequeño en `list_device_books`, `calibre_list_books`, `get_book_highlights`, `search_highlights` y `compare_calibre_vs_device`.
+8. **Explorar documentos del Kindle y ahorrar contexto**: usa `browse_device_documents(subfolder="")` para navegar solo por la carpeta Documents del Kindle (sin acceso al sistema), y `limit` pequeño en `list_device_books`, `calibre_list_books`, `get_book_highlights`, `search_highlights` y `compare_calibre_vs_device`. Para disparar una comprobación/actualización OTA del plugin por CRC-32 desde el servidor local, usa `trigger_device_sync(action="update_plugin")` (previa confirmación).

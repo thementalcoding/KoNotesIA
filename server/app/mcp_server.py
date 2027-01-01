@@ -294,6 +294,12 @@ def create_mcp_server(
         )
 
     @mcp.tool()
+    def browse_device_documents(subfolder: str = "", device: str = "") -> str:
+        """Read-only file explorer strictly jailed to the Kindle's Documents/books directory (never accesses OS/system files). Pass subfolder='' for root or e.g. 'Desarrollo Personal y Hábitos' to browse inside."""
+        res = storage.browse_device_documents(subfolder=subfolder, device=device or None)
+        return json.dumps(res, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
     def list_device_folders(device: str = "") -> str:
         """List available category folders on the user's Kindle/KOReader (to choose target_folder when sending books)."""
         folders = storage.list_device_folders(device=device or None)
@@ -426,7 +432,7 @@ def create_mcp_server(
 
     @mcp.tool()
     def trigger_device_sync(action: str = "download", device: str = "Kindle") -> str:
-        """Trigger the Kindle to immediately execute an action ('download', 'catalog', 'highlights', 'stats', or 'all') when Remote AI mode is enabled on the device."""
+        """Trigger the Kindle to immediately execute an action ('download', 'catalog', 'highlights', 'stats', 'all', or 'update_plugin' to check/install a verified CRC-32 plugin update from the local server) when Remote AI mode is enabled on the device."""
         if trigger_device is None:
             return json.dumps({"ok": False, "error": "Remote trigger is only available in HTTP server mode."}, ensure_ascii=False)
         res = trigger_device(device, action)

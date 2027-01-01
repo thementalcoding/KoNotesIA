@@ -142,7 +142,7 @@ class RemoteRegisterRequest(BaseModel):
 
 class TriggerDeviceRequest(BaseModel):
     device: str = "Kindle"
-    action: str = Field(default="download", pattern="^(download|catalog|highlights|stats|all)$")
+    action: str = Field(default="download", pattern="^(download|catalog|highlights|stats|all|update_plugin)$")
 
 
 class ReadingStatBookItem(BaseModel):
@@ -211,6 +211,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             queued_item = None
             if action in ("catalog", "highlights", "stats", "all"):
                 queued_item = storage.enqueue_sync(device=entry["device"], action=f"sync_{action}")
+            elif action == "update_plugin":
+                queued_item = storage.enqueue_sync(device=entry["device"], action="update_plugin")
             return {
                 "ok": True,
                 "mode": "outbound_poll",
@@ -274,7 +276,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="KoNotesIA Server",
         description="Self-hosted KOReader highlight & catalog hub with Obsidian export, Calibre bridge, OPDS, and MCP server.",
-        version="0.0.4",
+        version="0.0.4.1",
         lifespan=lifespan,
     )
     app.state.storage = storage
@@ -293,6 +295,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "last_device": None,
         "last_action": None,
         "last_ip": None,
+        "plugin_version": None,
     }
 
     @app.middleware("http")
@@ -306,6 +309,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             dact["total_requests"] += 1
             dact["last_seen_at"] = now
             dact["last_ip"] = request.client.host if request.client else None
+            if ua.startswith("KoNotesIA-KOReader/"):
+                dact["plugin_version"] = ua.split("/", 1)[1].strip()
             if path == "/health":
                 dact["last_action"] = "Test conexión"
             elif path == "/api/v1/sync":
@@ -403,7 +408,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "service": "konotesia",
-            "version": "0.0.4",
+            "version": "0.0.4.1",
             "auth_required": bool(cfg.api_token),
             "mcp_enabled": cfg.mcp_enabled,
             "mcp_activity": {
@@ -615,6 +620,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         folders = storage.list_device_folders(device=device)
         return {"count": len(folders), "folders": folders}
 
+    @app.get("/api/v1/device/browse", dependencies=[Depends(verify_token)])
+    def browse_device_documents(
+        subfolder: str = Query(default=""),
+        device: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        """Read-only file explorer strictly confined to the Kindle Documents/books folder."""
+        return storage.browse_device_documents(subfolder=subfolder, device=device)
+
     @app.post("/api/v1/device/queue", dependencies=[Depends(verify_token)])
     def queue_book_for_device(payload: QueueTransferRequest) -> dict[str, Any]:
         bridge = get_calibre()
@@ -807,7 +820,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         main_text = (plugin_dir / "main.lua").read_text(encoding="utf-8")
         m = re.search(r'PLUGIN_VERSION\s*=\s*"([^"]+)"', main_text)
-        version = m.group(1) if m else "0.0.4"
+        version = m.group(1) if m else "0.0.4.1"
 
         buf = io.BytesIO()
         included: list[str] = []
@@ -842,7 +855,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         now = time.time()
         if not force and _gh_update_cache["data"] is not None and (now - _gh_update_cache["ts"]) < 300:
             return _gh_update_cache["data"]
-        current = "0.0.4"
+        current = "0.0.4.1"
         url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
         try:
             resp = httpx.get(

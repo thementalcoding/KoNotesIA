@@ -6,7 +6,7 @@
 
 ## Features
 
-### 1. KOReader Plugin (`plugin/konotesia.koplugin` — v0.0.4)
+### 1. KOReader Plugin (`plugin/konotesia.koplugin` — v0.0.4.1)
 - Syncs highlights and notes from the currently open book (including unsaved in-memory highlights) or your entire reading history (`Sync current book highlights`, `Sync all highlights in history`).
 - Uploads your e-reader's **complete book catalog** across all 20 KOReader-compatible formats (`pdf`, `epub`, `mobi`, `azw3`, `azw`, `fb2`, `cbz`, `cbr`, `djvu`, `txt`, `rtf`, `doc`, `docx`, `html`, `htm`, `md`, `chm`, `xps`, `pdb`, `prc`) and **KOReader Reading Statistics** (`Sync reading statistics (Calendar)` from `statistics.sqlite3`, also synced automatically on book close and remotely via AI).
 - **Automated download, safe folder moves, and protected deletion** (`Download queued books`): downloads books queued from Calibre or direct upload into your chosen **target subfolder**, moves books between folders while preserving `.sdr` sidecars and `ReadHistory`, deletes empty folders safely, and supports interactive checkbox deletion on the e-reader (only for books backed up in Calibre, never touching Calibre or your highlights), **automatically refreshing the KOReader UI**.
@@ -19,7 +19,7 @@
 - Live status indicators for **Kindle / KOReader**, **Calibre**, and **MCP clients**, with **6-second auto-refresh**.
 - **Settings** showing real host paths and automatic `metadata.db` detection.
 - **Calibre & Kindle Library** paginated view (50 books/page) with search, tag/category filter, **`✓ On Kindle`** detection, format selector modal (`EPUB`, `PDF`, `AZW3`…) + **target folder**, and **`Remove from Kindle`**.
-- **Kindle & Queue** tab with live device activity, pending queue, **direct standalone file upload (no Calibre needed)** for all 20 KOReader formats, **folder management**, and paginated device catalog.
+- **Kindle & Queue** tab with live device activity (including detected plugin version), pending queue, **direct standalone file upload (no Calibre needed)** for all 20 KOReader formats, **Documents-only file explorer** (read-only, strictly confined to Kindle Documents), remote OTA plugin check button, **folder management**, and paginated device catalog.
 - **Highlights** grouped by book with expandable cards and global full-text search.
 - **Statistics & Calendar** tab with **Reading Progress**, **Time Range** filters (year / custom dates), **Obsidian read-book detection** (compact reference/reread badges), interactive monthly **Calendar View** (daily reading minutes, books read per day, and streaks), and one-click remote Kindle sync.
 - **MCP & OPDS** panel with connected AI clients and ready-to-copy config snippets.
@@ -31,9 +31,9 @@
 - Native **OPDS 1.2** catalog at `/opds` compatible with KOReader.
 - Automatic Markdown export with YAML frontmatter for **Obsidian** and deduplicated SQLite storage.
 
-### 4. MCP Server (`/mcp/` and `stdio` — 23 tools)
+### 4. MCP Server (`/mcp/` and `stdio` — 24 tools)
 Tools exposed for AI agents:
-- **Kindle**: `list_device_books`, `list_device_folders`, `compare_calibre_vs_device`, `queue_book_for_device`, `upload_file_to_device` *(direct upload of any KOReader-compatible file without Calibre: PDF, EPUB, MOBI, AZW3, CBZ, TXT, MD, DOCX…)*, `queue_move_book_on_device`, `queue_delete_book_from_device` *(Calibre-verified + interactive Kindle checkbox menu)*, `queue_delete_empty_folder`, `trigger_device_sync` (`download` | `catalog` | `highlights` | `stats` | `all`), `list_pending_transfers`, `get_device_status`, `get_server_errors`, `get_reading_stats` *(Reading Progress, Time Range, Obsidian read-book detection & Calendar View)*.
+- **Kindle**: `list_device_books`, `browse_device_documents` *(read-only explorer strictly jailed to Kindle Documents)*, `list_device_folders`, `compare_calibre_vs_device`, `queue_book_for_device`, `upload_file_to_device` *(direct upload of any KOReader-compatible file without Calibre: PDF, EPUB, MOBI, AZW3, CBZ, TXT, MD, DOCX…)*, `queue_move_book_on_device`, `queue_delete_book_from_device` *(Calibre-verified + interactive Kindle checkbox menu)*, `queue_delete_empty_folder`, `trigger_device_sync` (`download` | `catalog` | `highlights` | `stats` | `all` | `update_plugin`), `list_pending_transfers`, `get_device_status`, `get_server_errors`, `get_reading_stats` *(Reading Progress, Time Range, Obsidian read-book detection & Calendar View)*.
 - **Calibre**: `calibre_status`, `calibre_list_books`, `calibre_get_book`, `calibre_list_tags`, `calibre_set_book_tags`.
 - **Highlights & Obsidian**: `list_books`, `get_book_highlights`, `search_highlights`, `get_recent_highlights`, `export_book_markdown`.
 

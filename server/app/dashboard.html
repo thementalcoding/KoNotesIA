@@ -265,6 +265,19 @@
       </div>
       <div id="directUploadMsg" class="msg"></div>
 
+      <h2 style="margin-top:28px;">Explorador de documentos del Kindle (solo Documents)</h2>
+      <p style="color:var(--muted);margin-top:0;">Explora en modo seguro únicamente la carpeta de libros/PDFs sincronizada del Kindle (sin acceso al sistema operativo).</p>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+        <div id="browserBreadcrumb" style="font-size:0.88rem;color:var(--muted);">/ (Raíz de documentos)</div>
+        <div class="row" style="gap:6px;">
+          <button class="secondary" onclick="loadDeviceBrowser('')">Raíz</button>
+          <button class="secondary" onclick="triggerPluginOtaCheck()">Comprobar OTA en Kindle</button>
+        </div>
+      </div>
+      <div id="browserFolders" class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
+      <div id="browserFiles" style="max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);font-size:0.86rem;"></div>
+      <div id="browserMsg" class="msg"></div>
+
       <h2 style="margin-top:28px;">Carpetas en el Kindle</h2>
       <p style="color:var(--muted);margin-top:0;">Puedes eliminar carpetas vacías del Kindle. Si una carpeta contiene archivos, el sistema te avisará y pedirá confirmación antes de borrarla.</p>
       <div class="row" style="margin-bottom:10px;">
@@ -476,7 +489,7 @@
       document.getElementById('tab-' + name).classList.add('active');
       btn.classList.add('active');
       if (name === 'calibre') loadCalibreBooks();
-      if (name === 'device') { refreshKindleMeta(); loadQueue(); loadDeviceBooks(); }
+      if (name === 'device') { refreshKindleMeta(); loadQueue(); loadDeviceBooks(); loadDeviceBrowser(''); }
       if (name === 'highlights') loadHighlightBooks();
       if (name === 'errors') loadErrors();
     }
@@ -538,6 +551,7 @@
           kbox.innerHTML = `<div style="color:var(--ok);font-weight:600;">${escapeHtml(dname)} detectado y sincronizado</div>`
             + `<div style="color:var(--muted);font-size:0.86rem;margin-top:4px;">`
             + (dact.last_action ? `Última acción: <code>${escapeHtml(dact.last_action)}</code>` : 'Catálogo sincronizado')
+            + (dact.plugin_version ? ` · Plugin: <code>v${escapeHtml(dact.plugin_version)}</code>` : '')
             + (dact.last_ip ? ` · IP: <code>${escapeHtml(dact.last_ip)}</code>` : '')
             + (dact.last_seen_at ? ` · ${escapeHtml(dact.last_seen_at)}` : '')
             + `</div>`;
@@ -917,6 +931,50 @@
           <button class="secondary" style="padding:1px 6px;font-size:0.75rem;color:var(--err);" title="Eliminar carpeta" onclick="queueDeleteFolder('${escapeHtml(f)}')">✕</button>
         </span>
       `).join('') || '<span style="color:var(--muted);font-size:0.85rem;">Sin subcarpetas sincronizadas.</span>';
+    }
+
+    async function loadDeviceBrowser(subfolder) {
+      const sub = String(subfolder || '').trim();
+      const crumb = document.getElementById('browserBreadcrumb');
+      const fBox = document.getElementById('browserFolders');
+      const filesBox = document.getElementById('browserFiles');
+      if (!crumb || !fBox || !filesBox) return;
+      const res = await fetch('/api/v1/device/browse?subfolder=' + encodeURIComponent(sub), { headers: authHeaders() });
+      if (!res.ok) {
+        filesBox.innerHTML = '<span style="color:var(--muted);">Introduce el API Token para explorar los documentos del Kindle.</span>';
+        return;
+      }
+      const d = await res.json();
+      crumb.innerHTML = sub
+        ? `<a href="#" style="color:var(--accent);" onclick="event.preventDefault();loadDeviceBrowser('')">Raíz</a> / <strong>${escapeHtml(sub)}</strong> (${d.file_count} archivos)`
+        : `<strong>Raíz de documentos</strong> (${d.folder_count} carpetas · ${d.file_count} archivos)`;
+      fBox.innerHTML = (d.folders || []).map(f => {
+        const nextSub = sub ? `${sub}/${f.name}` : f.name;
+        return `<button class="secondary" onclick="loadDeviceBrowser('${escapeHtml(nextSub)}')">📁 ${escapeHtml(f.name)} (${f.file_count})</button>`;
+      }).join('');
+      filesBox.innerHTML = (d.files || []).map(f => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 4px;border-bottom:1px solid var(--border);gap:8px;">
+          <div><strong>${escapeHtml(f.filename)}</strong> <span style="color:var(--muted);">(${escapeHtml((f.format || '').toUpperCase())})</span></div>
+          <button class="secondary" style="padding:3px 8px;font-size:0.78rem;color:var(--err);" onclick="queueDeleteBook('${escapeHtml(f.file_path)}', '${escapeHtml(f.title)}', '${escapeHtml(f.author)}', 'Kindle')">Quitar</button>
+        </div>
+      `).join('') || '<span style="color:var(--muted);">No hay archivos directamente en esta carpeta.</span>';
+    }
+
+    async function triggerPluginOtaCheck() {
+      const msg = document.getElementById('browserMsg');
+      const res = await fetch('/api/v1/device/trigger', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ device: 'Kindle', action: 'update_plugin' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        msg.textContent = 'Orden enviada al Kindle: en unos segundos aparecerá el aviso OTA (con verificación CRC-32) si Remote AI mode está activo.';
+        msg.className = 'msg ok';
+      } else {
+        msg.textContent = data.error || data.detail || 'Activa Remote AI mode en el Kindle primero.';
+        msg.className = 'msg err';
+      }
     }
 
     async function loadQueue() {
