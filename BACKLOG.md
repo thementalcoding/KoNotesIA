@@ -4,7 +4,13 @@ Resumen de funcionalidades completadas y próximos pasos para continuar el desar
 
 ---
 
-## Completado (v0.0.1 — Primera Release Pública)
+## Completado (v0.0.1 – v0.0.4)
+
+### Envío directo sin Calibre y soporte completo de formatos KOReader (v0.0.4)
+- [x] **Herramienta MCP `upload_file_to_device`**: permite a Hermes (o cualquier agente MCP) enviar **cualquier archivo compatible con KOReader** (`pdf`, `epub`, `mobi`, `azw3`, `azw`, `fb2`, `cbz`, `cbr`, `djvu`, `txt`, `rtf`, `doc`, `docx`, `html`, `htm`, `md`, `chm`, `xps`, `pdb`, `prc`) directamente al Kindle **sin necesidad de que esté en Calibre** ni de convertir PDF a EPUB (acepta `content_base64`, `content_text`, `source_path` o `source_url`, con validación de extensión y límite de 100 MB).
+- [x] **Subida directa desde el Dashboard Web**: nuevo bloque *Enviar archivo suelto al Kindle (sin Calibre)* en la pestaña **Kindle & Cola** con selector de archivo (todos los formatos KOReader) y carpeta destino.
+- [x] **Plugin KOReader (`v0.0.4`)**: `EBOOK_EXTENSIONS` ampliado a los 20 formatos compatibles con KOReader para indexar también documentos enviados directamente.
+- [x] **Skill de Hermes (`v1.9.0`)**: actualizada para usar `upload_file_to_device` directamente con cualquier formato KOReader sin exigir Calibre.
 
 ### Plugin de KOReader (`plugin/konotesia.koplugin/` — v0.0.1)
 - [x] Estructura compatible con KOReader (`_meta.lua`, `client.lua`, `main.lua`, validado con LuaJIT) con indicador visible de versión en el menú (**`KoNotesIA (v0.0.1)`** y **`Plugin version: v0.0.1`**).

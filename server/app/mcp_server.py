@@ -1,15 +1,25 @@
 from __future__ import annotations
 
+import base64
 import json
 import re
 import unicodedata
+from pathlib import Path
 from typing import Any, Callable
 
+import httpx
 from mcp.server.mcpserver import MCPServer
 
 from .calibre import CalibreBridge
 from .config import load_settings
 from .storage import Storage
+
+KOREADER_SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
+    "epub", "pdf", "mobi", "azw3", "azw", "fb2", "cbz", "cbr",
+    "djvu", "txt", "rtf", "doc", "docx", "html", "htm", "md",
+    "chm", "xps", "pdb", "prc",
+})
+MAX_DIRECT_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
 
 
 def create_mcp_server(
@@ -17,6 +27,7 @@ def create_mcp_server(
     get_calibre: Callable[[], CalibreBridge] | None = None,
     trigger_device: Callable[[str, str], dict[str, Any]] | None = None,
     get_status: Callable[[], dict[str, Any]] | None = None,
+    data_dir: Path | None = None,
 ) -> MCPServer:
     mcp = MCPServer(
         name="KoNotesIA",
@@ -159,6 +170,110 @@ def create_mcp_server(
             target_folder=target_folder,
         )
         return json.dumps({"status": "queued", "transfer": item}, ensure_ascii=False, indent=2)
+
+    @mcp.tool()
+    def upload_file_to_device(
+        filename: str,
+        content_base64: str = "",
+        content_text: str = "",
+        source_path: str = "",
+        source_url: str = "",
+        target_folder: str = "",
+        title: str = "",
+        author: str = "Direct Upload",
+        device: str = "Kindle",
+    ) -> str:
+        """Upload ANY KOReader-compatible file directly to the Kindle/e-reader WITHOUT needing Calibre (accepts pdf, epub, mobi, azw3, azw, fb2, cbz, cbr, djvu, txt, rtf, doc, docx, html, htm, md, chm, xps, pdb, prc). Provide exactly one of: content_base64 (for binary files like PDF/EPUB), content_text (for plain text/MD/HTML), source_path (file inside /obsidian or /data/uploads), or source_url (http/https). Always confirm target_folder with the user first."""
+        safe_name = Path(filename or "").name.strip().replace(" ", "_")
+        if not safe_name or "." not in safe_name:
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": "Filename must include a valid KOReader extension (e.g. document.pdf, book.epub).",
+                    "supported_formats": sorted(KOREADER_SUPPORTED_EXTENSIONS),
+                },
+                ensure_ascii=False,
+            )
+        ext = safe_name.rsplit(".", 1)[-1].lower()
+        if ext not in KOREADER_SUPPORTED_EXTENSIONS:
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": f"Unsupported format '.{ext}'.",
+                    "supported_formats": sorted(KOREADER_SUPPORTED_EXTENSIONS),
+                },
+                ensure_ascii=False,
+            )
+
+        cfg = load_settings()
+        base_data_dir = (data_dir or cfg.data_dir).resolve()
+        uploads_dir = (base_data_dir / "uploads").resolve()
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+
+        raw_bytes: bytes | None = None
+        try:
+            if content_base64.strip():
+                raw_bytes = base64.b64decode(content_base64.strip(), validate=False)
+            elif content_text:
+                raw_bytes = content_text.encode("utf-8")
+            elif source_path.strip():
+                cand = Path(source_path.strip()).resolve()
+                allowed_roots = [uploads_dir, cfg.obsidian_dir.resolve()]
+                if not any(root in cand.parents or cand == root for root in allowed_roots) or not cand.is_file():
+                    return json.dumps(
+                        {
+                            "status": "error",
+                            "error": "source_path must point to an existing file inside /obsidian or /data/uploads (for files outside the container, pass content_base64).",
+                        },
+                        ensure_ascii=False,
+                    )
+                raw_bytes = cand.read_bytes()
+            elif source_url.strip():
+                url = source_url.strip()
+                if not (url.startswith("http://") or url.startswith("https://")):
+                    return json.dumps({"status": "error", "error": "source_url must start with http:// or https://"}, ensure_ascii=False)
+                resp = httpx.get(url, follow_redirects=True, timeout=30.0)
+                resp.raise_for_status()
+                raw_bytes = resp.content
+            else:
+                return json.dumps(
+                    {"status": "error", "error": "Provide one of: content_base64, content_text, source_path, or source_url."},
+                    ensure_ascii=False,
+                )
+        except Exception as exc:
+            return json.dumps({"status": "error", "error": f"Failed to load file content: {exc}"}, ensure_ascii=False)
+
+        if not raw_bytes:
+            return json.dumps({"status": "error", "error": "File content is empty."}, ensure_ascii=False)
+        if len(raw_bytes) > MAX_DIRECT_UPLOAD_BYTES:
+            return json.dumps({"status": "error", "error": "File exceeds 100 MB limit."}, ensure_ascii=False)
+
+        dest = (uploads_dir / safe_name).resolve()
+        if uploads_dir not in dest.parents:
+            return json.dumps({"status": "error", "error": "Invalid filename."}, ensure_ascii=False)
+        dest.write_bytes(raw_bytes)
+
+        item = storage.enqueue_transfer(
+            device=device,
+            calibre_book_id=-1,
+            title=title.strip() or Path(safe_name).stem.replace("_", " "),
+            author=author.strip() or "Direct Upload",
+            fmt=safe_name,
+            filename=safe_name,
+            target_folder=target_folder,
+        )
+        remote_res = trigger_device(device, "download") if trigger_device is not None else {"ok": False}
+        return json.dumps(
+            {
+                "status": "queued_direct_upload",
+                "format": ext,
+                "size_bytes": len(raw_bytes),
+                "remote_triggered": bool(remote_res.get("ok")),
+                "transfer": item,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
 
     @mcp.tool()
     def list_device_folders(device: str = "") -> str:

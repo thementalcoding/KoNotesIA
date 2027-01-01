@@ -254,6 +254,17 @@
         <tbody id="queueTable"></tbody>
       </table>
 
+      <h2 style="margin-top:28px;">Enviar archivo suelto al Kindle (sin Calibre)</h2>
+      <p style="color:var(--muted);margin-top:0;">Sube directamente cualquier archivo compatible con KOReader (<code>pdf</code>, <code>epub</code>, <code>mobi</code>, <code>azw3</code>, <code>fb2</code>, <code>cbz</code>, <code>cbr</code>, <code>djvu</code>, <code>txt</code>, <code>md</code>, <code>docx</code>, <code>html</code>, <code>rtf</code>…) a la carpeta que elijas.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <input type="file" id="directUploadFile" accept=".epub,.pdf,.mobi,.azw3,.azw,.fb2,.cbz,.cbr,.djvu,.txt,.rtf,.doc,.docx,.html,.htm,.md,.chm,.xps,.pdb,.prc" style="max-width:340px;" />
+        <select id="directUploadFolder" style="padding:10px;border-radius:8px;background:var(--surface2);color:var(--text);border:1px solid var(--border);min-width:220px;">
+          <option value="">(Carpeta raíz de libros)</option>
+        </select>
+        <button class="primary" onclick="uploadDirectFile()">Enviar al Kindle</button>
+      </div>
+      <div id="directUploadMsg" class="msg"></div>
+
       <h2 style="margin-top:28px;">Carpetas en el Kindle</h2>
       <p style="color:var(--muted);margin-top:0;">Puedes eliminar carpetas vacías del Kindle. Si una carpeta contiene archivos, el sistema te avisará y pedirá confirmación antes de borrarla.</p>
       <div class="row" style="margin-bottom:10px;">
@@ -839,8 +850,66 @@
       }
     }
 
+    async function uploadDirectFile() {
+      const fileInput = document.getElementById('directUploadFile');
+      const folderSel = document.getElementById('directUploadFolder');
+      const msg = document.getElementById('directUploadMsg');
+      const file = fileInput && fileInput.files && fileInput.files[0];
+      if (!file) {
+        msg.textContent = 'Selecciona un archivo primero.';
+        msg.className = 'msg err';
+        return;
+      }
+      msg.textContent = `Subiendo "${file.name}"...`;
+      msg.className = 'msg';
+      try {
+        const b64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const res = String(reader.result || '');
+            const idx = res.indexOf(',');
+            resolve(idx >= 0 ? res.slice(idx + 1) : res);
+          };
+          reader.onerror = () => reject(reader.error || new Error('Error leyendo archivo'));
+          reader.readAsDataURL(file);
+        });
+        const res = await fetch('/api/v1/device/upload', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            device: 'Kindle',
+            filename: file.name,
+            content_base64: b64,
+            target_folder: folderSel ? folderSel.value : '',
+            title: file.name.replace(/\.[^.]+$/, ''),
+            author: 'Direct Upload',
+          }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          msg.textContent = `Encolado "${file.name}" hacia ${(folderSel && folderSel.value) || 'carpeta raíz'} (${Math.round((data.size_bytes || 0) / 1024)} KB).`;
+          msg.className = 'msg ok';
+          fileInput.value = '';
+          loadQueue();
+          loadAll();
+        } else {
+          msg.textContent = 'Error: ' + (data.detail || res.status);
+          msg.className = 'msg err';
+        }
+      } catch (err) {
+        msg.textContent = 'Error al subir: ' + err.message;
+        msg.className = 'msg err';
+      }
+    }
+
     function renderFolderChips() {
       const box = document.getElementById('folderList');
+      const upSel = document.getElementById('directUploadFolder');
+      if (upSel) {
+        const prev = upSel.value;
+        upSel.innerHTML = `<option value="">(Carpeta raíz de libros)</option>` + (kindleFolders || []).map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+        if (prev) upSel.value = prev;
+      }
       if (!box) return;
       box.innerHTML = (kindleFolders || []).map(f => `
         <span class="tag" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;">

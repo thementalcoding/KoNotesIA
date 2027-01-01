@@ -335,3 +335,44 @@ def test_obsidian_read_detection_and_reference_mode(tmp_path: Path) -> None:
     mark = client.post("/api/v1/reading-stats/mark-read", json={"title": "Marca Roja", "is_read": True})
     assert mark.status_code == 200
     assert mark.json()["is_read"] is True
+
+
+def test_direct_file_upload_all_koreader_formats(tmp_path: Path) -> None:
+    import base64
+
+    app = create_app(_make_settings(tmp_path))
+    client = TestClient(app)
+
+    # Valid PDF upload without Calibre
+    pdf_b64 = base64.b64encode(b"%PDF-1.4\n%test").decode("ascii")
+    res = client.post(
+        "/api/v1/device/upload",
+        json={
+            "device": "Kindle",
+            "filename": "Guia_Bullet_Journal.pdf",
+            "content_base64": pdf_b64,
+            "target_folder": "Desarrollo Personal y Hábitos",
+            "title": "Guía Bullet Journal",
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["format"] == "pdf"
+    assert body["transfer"]["calibre_book_id"] == -1
+    assert body["transfer"]["target_folder"] == "Desarrollo Personal y Hábitos"
+
+    # Download queued standalone PDF
+    dl = client.get("/api/v1/calibre/books/-1/download/Guia_Bullet_Journal.pdf")
+    assert dl.status_code == 200
+    assert dl.content.startswith(b"%PDF-1.4")
+
+    # Unsupported executable extension is rejected cleanly
+    bad = client.post(
+        "/api/v1/device/upload",
+        json={
+            "device": "Kindle",
+            "filename": "script.exe",
+            "content_base64": base64.b64encode(b"MZ").decode("ascii"),
+        },
+    )
+    assert bad.status_code == 400

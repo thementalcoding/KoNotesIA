@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from .calibre import CalibreBridge
 from .config import Settings, load_settings
-from .mcp_server import create_mcp_server
+from .mcp_server import KOREADER_SUPPORTED_EXTENSIONS, MAX_DIRECT_UPLOAD_BYTES, create_mcp_server
 from .storage import Storage
 
 DASHBOARD_PATH = Path(__file__).parent / "dashboard.html"
@@ -247,6 +247,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             get_calibre=get_calibre,
             trigger_device=trigger_remote_device,
             get_status=get_public_status,
+            data_dir=cfg.data_dir,
         )
         if cfg.mcp_enabled
         else None
@@ -268,7 +269,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="KoNotesIA Server",
         description="Self-hosted KOReader highlight & catalog hub with Obsidian export, Calibre bridge, OPDS, and MCP server.",
-        version="0.0.3",
+        version="0.0.4",
         lifespan=lifespan,
     )
     app.state.storage = storage
@@ -397,7 +398,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "service": "konotesia",
-            "version": "0.0.3",
+            "version": "0.0.4",
             "auth_required": bool(cfg.api_token),
             "mcp_enabled": cfg.mcp_enabled,
             "mcp_activity": {
@@ -568,13 +569,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/v1/device/upload", dependencies=[Depends(verify_token)])
     def upload_direct_to_device(payload: DirectUploadRequest) -> dict[str, Any]:
-        """Upload a standalone PDF/EPUB directly into the device download queue (without Calibre)."""
+        """Upload any KOReader-compatible file directly into the device download queue (without Calibre)."""
         uploads_dir = (cfg.data_dir / "uploads").resolve()
         uploads_dir.mkdir(parents=True, exist_ok=True)
         safe_name = Path(payload.filename).name.replace(" ", "_")
-        if not safe_name:
-            raise HTTPException(status_code=400, detail="Invalid filename")
-        raw_bytes = base64.b64decode(payload.content_base64)
+        if not safe_name or "." not in safe_name:
+            raise HTTPException(status_code=400, detail="Invalid filename (extension required)")
+        ext = safe_name.rsplit(".", 1)[-1].lower()
+        if ext not in KOREADER_SUPPORTED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported format '.{ext}'. Supported KOReader formats: {', '.join(sorted(KOREADER_SUPPORTED_EXTENSIONS))}",
+            )
+        try:
+            raw_bytes = base64.b64decode(payload.content_base64)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid base64 content: {exc}") from exc
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Empty file")
+        if len(raw_bytes) > MAX_DIRECT_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="File exceeds 100 MB limit")
         dest = (uploads_dir / safe_name).resolve()
         if uploads_dir not in dest.parents:
             raise HTTPException(status_code=400, detail="Invalid filename")
@@ -589,7 +603,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             target_folder=payload.target_folder,
         )
         triggered = trigger_remote_device(device=payload.device, action="download")
-        return {"status": "ok", "transfer": item, "remote_triggered": triggered.get("ok", False)}
+        return {"status": "ok", "format": ext, "size_bytes": len(raw_bytes), "transfer": item, "remote_triggered": triggered.get("ok", False)}
 
     @app.get("/api/v1/device/folders", dependencies=[Depends(verify_token)])
     def list_device_folders(device: str | None = Query(default=None)) -> dict[str, Any]:
@@ -788,7 +802,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         main_text = (plugin_dir / "main.lua").read_text(encoding="utf-8")
         m = re.search(r'PLUGIN_VERSION\s*=\s*"([^"]+)"', main_text)
-        version = m.group(1) if m else "0.0.3"
+        version = m.group(1) if m else "0.0.4"
 
         buf = io.BytesIO()
         included: list[str] = []
@@ -823,7 +837,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         now = time.time()
         if not force and _gh_update_cache["data"] is not None and (now - _gh_update_cache["ts"]) < 300:
             return _gh_update_cache["data"]
-        current = "0.0.3"
+        current = "0.0.4"
         url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
         try:
             resp = httpx.get(

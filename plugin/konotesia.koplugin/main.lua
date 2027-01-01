@@ -28,7 +28,7 @@ local T = ffiUtil.template
 
 local Client = require("client")
 local bit = require("bit")
-local PLUGIN_VERSION = "0.0.3"
+local PLUGIN_VERSION = "0.0.4"
 local GITHUB_REPO = "thementalcoding/KoNotesIA"
 local REMOTE_POLL_SECONDS = 5
 
@@ -83,11 +83,22 @@ local EBOOK_EXTENSIONS = {
     pdf = true,
     mobi = true,
     azw3 = true,
+    azw = true,
     fb2 = true,
     cbz = true,
     cbr = true,
     djvu = true,
     txt = true,
+    rtf = true,
+    doc = true,
+    docx = true,
+    html = true,
+    htm = true,
+    md = true,
+    chm = true,
+    xps = true,
+    pdb = true,
+    prc = true,
 }
 
 local function trim(s)
