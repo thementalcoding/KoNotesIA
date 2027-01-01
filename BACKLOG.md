@@ -4,7 +4,13 @@ Resumen de funcionalidades completadas y próximos pasos para continuar el desar
 
 ---
 
-## Completado (v0.0.1 – v0.0.4)
+## Completado (v0.0.1 – v0.0.4.1)
+
+### Explorador confinado a Documents y OTA anti-bloqueo por CRC-32 (v0.0.4.1)
+- [x] **Explorador de documentos confinado (`browse_device_documents` MCP + Dashboard Web)**: permite navegar en modo solo lectura únicamente por la carpeta de libros/PDFs sincronizada del Kindle (cero acceso a archivos del sistema operativo).
+- [x] **Validación OTA reforzada por versión o CRC-32 + compilación Lua**: el plugin detecta actualizaciones aunque coincida el número de versión si cambia el `CRC-32`, comprueba `loadfile()` (sintaxis Lua) y marcadores de autenticidad de `KoNotesIA` antes de sustituir nada, conserva `.env`, borra el `.zip` temporal y soporta disparo remoto (`trigger_device_sync(action="update_plugin")` / botón en Dashboard).
+- [x] **Blindaje de borrado MCP y menú de KOReader**: `queue_delete_book_from_device` exige `file_path` real existente en el catálogo sincronizado del Kindle (bloquea rutas vacías), `upload_file_to_device` valida cabecera PDF/ZIP y tamaño mínimo, y el menú flotante de confirmación en KOReader cierra de forma diferida con `pcall` + reporte automático de errores al Dashboard.
+- [x] **Telemetría de versión del plugin** (`KoNotesIA-KOReader/0.0.4.1`) visible en el Dashboard y `get_device_status()`, **24 herramientas MCP**, **8/8 tests en verde**, skill de Hermes `v1.9.1`, READMEs bilingües y release pública `v0.0.4.1` en GitHub.
 
 ### Envío directo sin Calibre y soporte completo de formatos KOReader (v0.0.4)
 - [x] **Herramienta MCP `upload_file_to_device`**: permite a Hermes (o cualquier agente MCP) enviar **cualquier archivo compatible con KOReader** (`pdf`, `epub`, `mobi`, `azw3`, `azw`, `fb2`, `cbz`, `cbr`, `djvu`, `txt`, `rtf`, `doc`, `docx`, `html`, `htm`, `md`, `chm`, `xps`, `pdb`, `prc`) directamente al Kindle **sin necesidad de que esté en Calibre** ni de convertir PDF a EPUB (acepta `content_base64`, `content_text`, `source_path` o `source_url`, con validación de extensión y límite de 100 MB).
